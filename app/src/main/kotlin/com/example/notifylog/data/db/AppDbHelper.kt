@@ -1,0 +1,320 @@
+package com.example.notifylog.data.db
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.example.notifylog.data.model.NotificationItem
+import com.example.notifylog.data.model.TrackedApp
+
+class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+
+    companion object {
+        const val DATABASE_NAME = "notifylog.db"
+        const val DATABASE_VERSION = 2
+
+        const val TABLE_NOTIFICATIONS = "notifications"
+        const val COL_ID = "id"
+        const val COL_PACKAGE_NAME = "package_name"
+        const val COL_APP_NAME = "app_name"
+        const val COL_TITLE = "title"
+        const val COL_TEXT = "text"
+        const val COL_SUB_TEXT = "sub_text"
+        const val COL_TIMESTAMP = "timestamp"
+        const val COL_POST_TIME = "post_time"
+        const val COL_IS_GROUP = "is_group"
+        const val COL_GROUP_TITLE = "group_title"
+        const val COL_NOTIFICATION_KEY = "notification_key"
+        const val COL_MEDIA_URI = "media_uri"
+        const val COL_MEDIA_TYPE = "media_type"
+
+        const val TABLE_TRACKED_APPS = "tracked_apps"
+        const val COL_APP_PACKAGE = "package_name"
+        const val COL_APP_NAME_TRACKED = "app_name"
+        const val COL_IS_TRACKED = "is_tracked"
+        const val COL_IS_SYSTEM_APP = "is_system_app"
+
+        @Volatile
+        private var INSTANCE: AppDbHelper? = null
+
+        fun getInstance(context: Context): AppDbHelper {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: AppDbHelper(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_NOTIFICATIONS (
+                $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_PACKAGE_NAME TEXT NOT NULL,
+                $COL_APP_NAME TEXT NOT NULL,
+                $COL_TITLE TEXT NOT NULL,
+                $COL_TEXT TEXT NOT NULL,
+                $COL_SUB_TEXT TEXT,
+                $COL_TIMESTAMP INTEGER NOT NULL,
+                $COL_POST_TIME INTEGER NOT NULL,
+                $COL_IS_GROUP INTEGER NOT NULL DEFAULT 0,
+                $COL_GROUP_TITLE TEXT,
+                $COL_NOTIFICATION_KEY TEXT,
+                $COL_MEDIA_URI TEXT,
+                $COL_MEDIA_TYPE TEXT
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_TRACKED_APPS (
+                $COL_APP_PACKAGE TEXT PRIMARY KEY,
+                $COL_APP_NAME_TRACKED TEXT NOT NULL,
+                $COL_IS_TRACKED INTEGER NOT NULL DEFAULT 1,
+                $COL_IS_SYSTEM_APP INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL("CREATE INDEX idx_notif_pkg ON $TABLE_NOTIFICATIONS ($COL_PACKAGE_NAME)")
+        db.execSQL("CREATE INDEX idx_notif_time ON $TABLE_NOTIFICATIONS ($COL_TIMESTAMP DESC)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_URI TEXT")
+                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_TYPE TEXT")
+            } catch (e: Exception) {
+                // Ignore if columns exist
+            }
+        }
+    }
+
+    fun insertNotification(item: NotificationItem): Long {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_PACKAGE_NAME, item.packageName)
+            put(COL_APP_NAME, item.appName)
+            put(COL_TITLE, item.title)
+            put(COL_TEXT, item.text)
+            put(COL_SUB_TEXT, item.subText)
+            put(COL_TIMESTAMP, item.timestamp)
+            put(COL_POST_TIME, item.postTime)
+            put(COL_IS_GROUP, if (item.isGroup) 1 else 0)
+            put(COL_GROUP_TITLE, item.groupTitle)
+            put(COL_NOTIFICATION_KEY, item.notificationKey)
+            put(COL_MEDIA_URI, item.mediaUri)
+            put(COL_MEDIA_TYPE, item.mediaType)
+        }
+        return db.insert(TABLE_NOTIFICATIONS, null, values)
+    }
+
+    fun getAllNotifications(query: String? = null, limit: Int = 100): List<NotificationItem> {
+        val db = readableDatabase
+        val result = mutableListOf<NotificationItem>()
+        val selection: String?
+        val selectionArgs: Array<String>?
+
+        if (!query.isNullOrBlank()) {
+            selection = "$COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_APP_NAME LIKE ?"
+            val pattern = "%$query%"
+            selectionArgs = arrayOf(pattern, pattern, pattern)
+        } else {
+            selection = null
+            selectionArgs = null
+        }
+
+        db.query(
+            TABLE_NOTIFICATIONS,
+            null,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            "$COL_TIMESTAMP DESC",
+            limit.toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(cursorToNotification(cursor))
+            }
+        }
+        return result
+    }
+
+    fun getNotificationsByPackage(packageName: String, query: String? = null, limit: Int = 100): List<NotificationItem> {
+        val db = readableDatabase
+        val result = mutableListOf<NotificationItem>()
+        val selection: String
+        val selectionArgs: Array<String>
+
+        if (!query.isNullOrBlank()) {
+            selection = "$COL_PACKAGE_NAME = ? AND ($COL_TITLE LIKE ? OR $COL_TEXT LIKE ?)"
+            val pattern = "%$query%"
+            selectionArgs = arrayOf(packageName, pattern, pattern)
+        } else {
+            selection = "$COL_PACKAGE_NAME = ?"
+            selectionArgs = arrayOf(packageName)
+        }
+
+        db.query(
+            TABLE_NOTIFICATIONS,
+            null,
+            selection,
+            selectionArgs,
+            null,
+            null,
+            "$COL_TIMESTAMP DESC",
+            limit.toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(cursorToNotification(cursor))
+            }
+        }
+        return result
+    }
+
+    fun deleteNotification(id: Long): Boolean {
+        val db = writableDatabase
+        return db.delete(TABLE_NOTIFICATIONS, "$COL_ID = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun deleteAllNotifications(): Int {
+        val db = writableDatabase
+        return db.delete(TABLE_NOTIFICATIONS, null, null)
+    }
+
+    fun deleteNotificationsForPackage(packageName: String): Int {
+        val db = writableDatabase
+        return db.delete(TABLE_NOTIFICATIONS, "$COL_PACKAGE_NAME = ?", arrayOf(packageName))
+    }
+
+    fun getTotalNotificationCount(): Int {
+        val db = readableDatabase
+        db.rawQuery("SELECT COUNT(*) FROM $TABLE_NOTIFICATIONS", null).use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getInt(0)
+            }
+        }
+        return 0
+    }
+
+    fun isAppTracked(packageName: String): Boolean? {
+        val db = readableDatabase
+        db.query(
+            TABLE_TRACKED_APPS,
+            arrayOf(COL_IS_TRACKED),
+            "$COL_APP_PACKAGE = ?",
+            arrayOf(packageName),
+            null,
+            null,
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                return cursor.getInt(0) == 1
+            }
+        }
+        return null
+    }
+
+    fun setAppTracked(packageName: String, appName: String, isTracked: Boolean, isSystemApp: Boolean = false) {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_APP_PACKAGE, packageName)
+            put(COL_APP_NAME_TRACKED, appName)
+            put(COL_IS_TRACKED, if (isTracked) 1 else 0)
+            put(COL_IS_SYSTEM_APP, if (isSystemApp) 1 else 0)
+        }
+        db.insertWithOnConflict(TABLE_TRACKED_APPS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun setAllAppsTracked(isTracked: Boolean) {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_IS_TRACKED, if (isTracked) 1 else 0)
+        }
+        db.update(TABLE_TRACKED_APPS, values, null, null)
+    }
+
+    fun getAllTrackedApps(): List<TrackedApp> {
+        val db = readableDatabase
+        val list = mutableListOf<TrackedApp>()
+        db.query(
+            TABLE_TRACKED_APPS,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "$COL_APP_NAME_TRACKED ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val pkg = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_PACKAGE))
+                val name = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_NAME_TRACKED))
+                val tracked = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_TRACKED)) == 1
+                val sys = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_SYSTEM_APP)) == 1
+                list.add(TrackedApp(packageName = pkg, appName = name, isTracked = tracked, isSystemApp = sys))
+            }
+        }
+        return list
+    }
+
+    fun getTrackedAppsWithCounts(): List<TrackedApp> {
+        val db = readableDatabase
+        val list = mutableListOf<TrackedApp>()
+        val query = """
+            SELECT t.$COL_APP_PACKAGE, t.$COL_APP_NAME_TRACKED, t.$COL_IS_TRACKED, t.$COL_IS_SYSTEM_APP,
+                   COUNT(n.$COL_ID) as notif_count, MAX(n.$COL_TIMESTAMP) as max_time
+            FROM $TABLE_TRACKED_APPS t
+            LEFT JOIN $TABLE_NOTIFICATIONS n ON t.$COL_APP_PACKAGE = n.$COL_PACKAGE_NAME
+            GROUP BY t.$COL_APP_PACKAGE
+            ORDER BY max_time DESC, t.$COL_APP_NAME_TRACKED ASC
+        """.trimIndent()
+
+        db.rawQuery(query, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val pkg = cursor.getString(0)
+                val name = cursor.getString(1)
+                val tracked = cursor.getInt(2) == 1
+                val sys = cursor.getInt(3) == 1
+                val count = cursor.getInt(4)
+                val time = if (cursor.isNull(5)) 0L else cursor.getLong(5)
+                list.add(
+                    TrackedApp(
+                        packageName = pkg,
+                        appName = name,
+                        isTracked = tracked,
+                        isSystemApp = sys,
+                        notificationCount = count,
+                        lastMessageTime = time
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun cursorToNotification(cursor: Cursor): NotificationItem {
+        val mediaUriIndex = cursor.getColumnIndex(COL_MEDIA_URI)
+        val mediaTypeIndex = cursor.getColumnIndex(COL_MEDIA_TYPE)
+        val mediaUri = if (mediaUriIndex != -1 && !cursor.isNull(mediaUriIndex)) cursor.getString(mediaUriIndex) else null
+        val mediaType = if (mediaTypeIndex != -1 && !cursor.isNull(mediaTypeIndex)) cursor.getString(mediaTypeIndex) else null
+
+        return NotificationItem(
+            id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_ID)),
+            packageName = cursor.getString(cursor.getColumnIndexOrThrow(COL_PACKAGE_NAME)),
+            appName = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_NAME)),
+            title = cursor.getString(cursor.getColumnIndexOrThrow(COL_TITLE)),
+            text = cursor.getString(cursor.getColumnIndexOrThrow(COL_TEXT)),
+            subText = cursor.getString(cursor.getColumnIndexOrThrow(COL_SUB_TEXT)),
+            timestamp = cursor.getLong(cursor.getColumnIndexOrThrow(COL_TIMESTAMP)),
+            postTime = cursor.getLong(cursor.getColumnIndexOrThrow(COL_POST_TIME)),
+            isGroup = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_GROUP)) == 1,
+            groupTitle = cursor.getString(cursor.getColumnIndexOrThrow(COL_GROUP_TITLE)),
+            notificationKey = cursor.getString(cursor.getColumnIndexOrThrow(COL_NOTIFICATION_KEY)),
+            mediaUri = mediaUri,
+            mediaType = mediaType
+        )
+    }
+}

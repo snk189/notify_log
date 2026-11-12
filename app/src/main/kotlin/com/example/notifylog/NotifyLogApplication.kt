@@ -1,0 +1,19 @@
+package com.example.notifylog
+
+import android.app.Application
+import com.example.notifylog.data.repository.NotificationRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class NotifyLogApplication : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        appScope.launch {
+            NotificationRepository.getInstance(applicationContext).getTrackedAppsWithNotificationCounts()
+        }
+    }
+}
