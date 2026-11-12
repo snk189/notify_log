@@ -2,7 +2,6 @@ package com.example.notifylog.ui.settings
 
 import android.Manifest
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -24,11 +23,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderShared
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sync
@@ -36,7 +33,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,7 +44,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,7 +85,6 @@ fun SettingsScreen(
 
     var autoSaveEnabled by remember { mutableStateOf(prefs.isAutoSaveMediaEnabled) }
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
-    var autoCleanupDays by remember { mutableIntStateOf(prefs.autoCleanupDays) }
 
     fun refreshState() {
         notifAccessGranted = PermissionUtils.isNotificationAccessGranted(context)
@@ -101,7 +95,6 @@ fun SettingsScreen(
         allFilesAccess = PermissionUtils.hasAllFilesAccess()
         autoSaveEnabled = prefs.isAutoSaveMediaEnabled
         syncWhatsAppLocal = prefs.isSyncWhatsAppLocalEnabled
-        autoCleanupDays = prefs.autoCleanupDays
     }
 
     val mediaPermLauncher = rememberLauncherForActivityResult(
@@ -334,43 +327,6 @@ fun SettingsScreen(
                             )
                         }
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.CleaningServices,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Auto-Cleanup Old Logs",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0 to "Never", 7 to "7d", 30 to "30d", 90 to "90d").forEach { (days, label) ->
-                                FilterChip(
-                                    selected = autoCleanupDays == days,
-                                    onClick = {
-                                        prefs.autoCleanupDays = days
-                                        autoCleanupDays = days
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
                     }
                 }
             }

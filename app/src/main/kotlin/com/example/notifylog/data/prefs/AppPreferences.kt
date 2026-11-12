@@ -13,7 +13,6 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_AUTO_SAVE_MEDIA = "auto_save_media"
         private const val KEY_SYNC_WHATSAPP_LOCAL = "sync_whatsapp_local"
         private const val KEY_BATTERY_PROMPT_VISITED = "battery_prompt_visited"
-        private const val KEY_AUTO_CLEANUP_DAYS = "auto_cleanup_days"
 
         @Volatile
         private var INSTANCE: AppPreferences? = null
@@ -36,8 +35,4 @@ class AppPreferences private constructor(context: Context) {
     var hasVisitedBatterySettings: Boolean
         get() = prefs.getBoolean(KEY_BATTERY_PROMPT_VISITED, false)
         set(value) = prefs.edit().putBoolean(KEY_BATTERY_PROMPT_VISITED, value).apply()
-
-    var autoCleanupDays: Int
-        get() = prefs.getInt(KEY_AUTO_CLEANUP_DAYS, 0)
-        set(value) = prefs.edit().putInt(KEY_AUTO_CLEANUP_DAYS, value).apply()
 }
