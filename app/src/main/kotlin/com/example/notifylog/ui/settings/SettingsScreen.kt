@@ -2,6 +2,7 @@ package com.example.notifylog.ui.settings
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -27,9 +28,11 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -91,9 +94,11 @@ fun SettingsScreen(
     var autoSaveEnabled by remember { mutableStateOf(prefs.isAutoSaveMediaEnabled) }
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
 
+    var phoneWifiIp by remember { mutableStateOf(com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown") }
     var serverIpInput by remember { mutableStateOf("192.168.0.102") }
+    var isAutoDetecting by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
-    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var checkResult by remember { mutableStateOf<com.example.notifylog.util.AppUpdateManager.CheckResult?>(null) }
     var availableUpdate by remember { mutableStateOf<com.example.notifylog.util.AppUpdateManager.UpdateInfo?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
@@ -107,6 +112,7 @@ fun SettingsScreen(
         allFilesAccess = PermissionUtils.hasAllFilesAccess()
         autoSaveEnabled = prefs.isAutoSaveMediaEnabled
         syncWhatsAppLocal = prefs.isSyncWhatsAppLocalEnabled
+        phoneWifiIp = com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown"
     }
 
     val mediaPermLauncher = rememberLauncherForActivityResult(
@@ -327,7 +333,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Update NotifyLog directly over your local Wi-Fi without manual file transfers.",
+                                    text = "Phone IP: $phoneWifiIp • Port ${com.example.notifylog.util.AppUpdateManager.DEFAULT_HTTP_PORT}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -336,14 +342,49 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        OutlinedTextField(
-                            value = serverIpInput,
-                            onValueChange = { serverIpInput = it.trim() },
-                            label = { Text("PC / Server IP (Port 8085)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = serverIpInput,
+                                onValueChange = { serverIpInput = it.trim() },
+                                label = { Text("Laptop / Server IP") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        isAutoDetecting = true
+                                        val detected = com.example.notifylog.util.AppUpdateManager.autoDetectServerIp(context)
+                                        isAutoDetecting = false
+                                        if (detected != null) {
+                                            serverIpInput = detected
+                                            Toast.makeText(context, "Found Wi-Fi Server at $detected", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "Beacon not received. Verify Wi-Fi network.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                enabled = !isAutoDetecting
+                            ) {
+                                if (isAutoDetecting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Auto-IP")
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -355,16 +396,19 @@ fun SettingsScreen(
                                 onClick = {
                                     scope.launch {
                                         isCheckingUpdate = true
-                                        updateStatusText = "Connecting to http://$serverIpInput:8085..."
-                                        val info = com.example.notifylog.util.AppUpdateManager.checkUpdate(
-                                            com.example.notifylog.util.AppUpdateManager.getUpdateServerUrl(serverIpInput)
-                                        )
+                                        val res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, serverIpInput)
                                         isCheckingUpdate = false
-                                        if (info != null) {
-                                            availableUpdate = info
-                                            updateStatusText = "New build ready: v${info.versionName} (Build ${info.versionCode})\n${info.changeLog}"
-                                        } else {
-                                            updateStatusText = "Server reached or no update file found at http://$serverIpInput:8085."
+                                        checkResult = res
+                                        when (res) {
+                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> {
+                                                availableUpdate = res.info
+                                            }
+                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> {
+                                                availableUpdate = res.info
+                                            }
+                                            else -> {
+                                                availableUpdate = null
+                                            }
                                         }
                                     }
                                 },
@@ -386,17 +430,15 @@ fun SettingsScreen(
                                     onClick = {
                                         scope.launch {
                                             isDownloadingUpdate = true
-                                            updateStatusText = "Downloading update over Wi-Fi..."
                                             val file = com.example.notifylog.util.AppUpdateManager.downloadApk(
                                                 context = context,
                                                 apkUrl = upd.apkUrl
                                             ) { p -> downloadProgress = p }
                                             isDownloadingUpdate = false
                                             if (file != null) {
-                                                updateStatusText = "Download complete. Opening package installer..."
                                                 com.example.notifylog.util.AppUpdateManager.installApk(context, file)
                                             } else {
-                                                updateStatusText = "Failed to download update APK."
+                                                Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     },
@@ -409,19 +451,67 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onPrimary
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
+                                        Text("${(downloadProgress * 100).toInt()}%")
+                                    } else {
+                                        Text("Install Update")
                                     }
-                                    Text("Install Update")
                                 }
                             }
                         }
 
-                        updateStatusText?.let { msg ->
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        // Granular status display so user and debugging know exactly what happened
+                        checkResult?.let { result ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            val (cardColor, textColor, textContent) = when (result) {
+                                is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> {
+                                    Triple(
+                                        MaterialTheme.colorScheme.primaryContainer,
+                                        MaterialTheme.colorScheme.onPrimaryContainer,
+                                        "UPDATE READY: v${result.info.versionName} (Build ${result.info.versionCode})\nCurrent installed: ${result.currentVersion}\n${result.info.changeLog}"
+                                    )
+                                }
+                                is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> {
+                                    Triple(
+                                        MaterialTheme.colorScheme.secondaryContainer,
+                                        MaterialTheme.colorScheme.onSecondaryContainer,
+                                        "ALREADY UP TO DATE: Current build ${result.currentVersion} is running the latest version from $serverIpInput."
+                                    )
+                                }
+                                is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerReachedNoUpdateFile -> {
+                                    Triple(
+                                        MaterialTheme.colorScheme.errorContainer,
+                                        MaterialTheme.colorScheme.onErrorContainer,
+                                        "SERVER REACHED (HTTP ${result.httpCode}): ${result.message}"
+                                    )
+                                }
+                                is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable -> {
+                                    Triple(
+                                        MaterialTheme.colorScheme.errorContainer,
+                                        MaterialTheme.colorScheme.onErrorContainer,
+                                        "CANNOT REACH SERVER: ${result.reason}"
+                                    )
+                                }
+                                is com.example.notifylog.util.AppUpdateManager.CheckResult.NetworkError -> {
+                                    Triple(
+                                        MaterialTheme.colorScheme.errorContainer,
+                                        MaterialTheme.colorScheme.onErrorContainer,
+                                        "NETWORK ERROR: ${result.reason}"
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = cardColor,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = textContent,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = textColor,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
                         }
                     }
                 }

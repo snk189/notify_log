@@ -4,8 +4,11 @@ import socketserver
 import os
 import json
 import socket
+import threading
+import time
 
-PORT = 8085
+HTTP_PORT = 8085
+UDP_BROADCAST_PORT = 8086
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def get_lan_ip():
@@ -21,25 +24,79 @@ def get_lan_ip():
 
 def update_manifest():
     ip = get_lan_ip()
+    apk_path = os.path.join(SERVER_DIR, "NotifyLog.apk")
+    apk_size = os.path.getsize(apk_path) if os.path.exists(apk_path) else 0
     manifest = {
+        "serverName": "NotifyLog-UpdateServer",
+        "serverIp": ip,
+        "serverPort": HTTP_PORT,
         "versionCode": 5,
         "versionName": "1.4",
-        "apkUrl": f"http://{ip}:{PORT}/NotifyLog.apk",
+        "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
+        "apkSize": apk_size,
         "changeLog": "Fixed TopAppBar wrapping/layout mismatch, filtered noise download progress, enabled in-app Wi-Fi auto-updates."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
-    print(f"Update manifest ready: http://{ip}:{PORT}/update.json")
+    print(f"[HTTP] Update manifest ready: http://{ip}:{HTTP_PORT}/update.json")
+    return manifest
 
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
+def run_udp_beacon():
+    """Broadcasts a beacon every 1.5 seconds so phones on the same Wi-Fi find the server without typing IP."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    print(f"[BEACON] UDP Discovery Beacon active on port {UDP_BROADCAST_PORT}...")
+    while True:
+        try:
+            ip = get_lan_ip()
+            payload = json.dumps({
+                "magic": "NOTIFYLOG_UPDATE_BEACON",
+                "ip": ip,
+                "port": HTTP_PORT,
+                "versionCode": 5,
+                "versionName": "1.4"
+            }).encode('utf-8')
+            # Broadcast to 255.255.255.255 and subnet broadcast
+            sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))
+            parts = ip.split('.')
+            if len(parts) == 4:
+                subnet_broadcast = f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+                sock.sendto(payload, (subnet_broadcast, UDP_BROADCAST_PORT))
+        except Exception as e:
+            pass
+        time.sleep(1.5)
+
+class CustomHTTPHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=SERVER_DIR, **kwargs)
+
+    def end_headers(self):
+        # Enable CORS so any client or web preview can inspect it
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+        self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+        super().end_headers()
+
+    def do_GET(self):
+        # Special ping endpoint to test connection immediately
+        if self.path == "/ping":
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok","server":"NotifyLog-UpdateServer"}')
+            return
+        super().do_GET()
 
 if __name__ == "__main__":
     os.chdir(SERVER_DIR)
     update_manifest()
-    print(f"Starting NotifyLog Wi-Fi Update Server on port {PORT}...")
-    with socketserver.TCPServer(("", PORT), QuietHandler) as httpd:
+    
+    beacon_thread = threading.Thread(target=run_udp_beacon, daemon=True)
+    beacon_thread.start()
+
+    print(f"[HTTP] Starting NotifyLog Wi-Fi Update Server on port {HTTP_PORT}...")
+    with socketserver.TCPServer(("", HTTP_PORT), CustomHTTPHandler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

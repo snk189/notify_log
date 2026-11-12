@@ -1,6 +1,10 @@
 {
+  "serverName": "NotifyLog-UpdateServer",
+  "serverIp": "192.168.0.102",
+  "serverPort": 8085,
   "versionCode": 5,
   "versionName": "1.4",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
+  "apkSize": 19496132,
   "changeLog": "Fixed TopAppBar wrapping/layout mismatch, filtered noise download progress, enabled in-app Wi-Fi auto-updates."
 }
