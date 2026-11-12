@@ -12,7 +12,7 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
 
     companion object {
         const val DATABASE_NAME = "notifylog.db"
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
 
         const val TABLE_NOTIFICATIONS = "notifications"
         const val COL_ID = "id"
@@ -28,6 +28,7 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         const val COL_NOTIFICATION_KEY = "notification_key"
         const val COL_MEDIA_URI = "media_uri"
         const val COL_MEDIA_TYPE = "media_type"
+        const val COL_IS_DELETED = "is_deleted_message"
 
         const val TABLE_TRACKED_APPS = "tracked_apps"
         const val COL_APP_PACKAGE = "package_name"
@@ -61,7 +62,8 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
                 $COL_GROUP_TITLE TEXT,
                 $COL_NOTIFICATION_KEY TEXT,
                 $COL_MEDIA_URI TEXT,
-                $COL_MEDIA_TYPE TEXT
+                $COL_MEDIA_TYPE TEXT,
+                $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -87,7 +89,14 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
                 db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_URI TEXT")
                 db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_TYPE TEXT")
             } catch (e: Exception) {
-                // Ignore if columns exist
+                // Ignore if exists
+            }
+        }
+        if (oldVersion < 3) {
+            try {
+                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0")
+            } catch (e: Exception) {
+                // Ignore if exists
             }
         }
     }
@@ -107,24 +116,63 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             put(COL_NOTIFICATION_KEY, item.notificationKey)
             put(COL_MEDIA_URI, item.mediaUri)
             put(COL_MEDIA_TYPE, item.mediaType)
+            put(COL_IS_DELETED, if (item.isDeletedMessage) 1 else 0)
         }
         return db.insert(TABLE_NOTIFICATIONS, null, values)
     }
 
-    fun getAllNotifications(query: String? = null, limit: Int = 100): List<NotificationItem> {
+    fun markLatestMatchingAsDeleted(packageName: String, title: String): Boolean {
+        val db = writableDatabase
+        val cursor = db.query(
+            TABLE_NOTIFICATIONS,
+            arrayOf(COL_ID),
+            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_IS_DELETED = 0",
+            arrayOf(packageName, title),
+            null,
+            null,
+            "$COL_TIMESTAMP DESC",
+            "1"
+        )
+        var updated = false
+        cursor.use {
+            if (it.moveToFirst()) {
+                val id = it.getLong(0)
+                val cv = ContentValues().apply { put(COL_IS_DELETED, 1) }
+                updated = db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0
+            }
+        }
+        return updated
+    }
+
+    fun getAllNotifications(
+        query: String? = null,
+        limit: Int = 100,
+        mediaOnly: Boolean = false,
+        deletedOnly: Boolean = false
+    ): List<NotificationItem> {
         val db = readableDatabase
         val result = mutableListOf<NotificationItem>()
-        val selection: String?
-        val selectionArgs: Array<String>?
+        val conditions = mutableListOf<String>()
+        val args = mutableListOf<String>()
 
         if (!query.isNullOrBlank()) {
-            selection = "$COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_APP_NAME LIKE ?"
+            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_APP_NAME LIKE ?)")
             val pattern = "%$query%"
-            selectionArgs = arrayOf(pattern, pattern, pattern)
-        } else {
-            selection = null
-            selectionArgs = null
+            args.add(pattern)
+            args.add(pattern)
+            args.add(pattern)
         }
+
+        if (mediaOnly) {
+            conditions.add("$COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != ''")
+        }
+
+        if (deletedOnly) {
+            conditions.add("$COL_IS_DELETED = 1")
+        }
+
+        val selection = if (conditions.isNotEmpty()) conditions.joinToString(" AND ") else null
+        val selectionArgs = if (args.isNotEmpty()) args.toTypedArray() else null
 
         db.query(
             TABLE_NOTIFICATIONS,
@@ -143,20 +191,38 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         return result
     }
 
-    fun getNotificationsByPackage(packageName: String, query: String? = null, limit: Int = 100): List<NotificationItem> {
+    fun getNotificationsByPackage(
+        packageName: String,
+        query: String? = null,
+        limit: Int = 100,
+        mediaOnly: Boolean = false,
+        deletedOnly: Boolean = false
+    ): List<NotificationItem> {
         val db = readableDatabase
         val result = mutableListOf<NotificationItem>()
-        val selection: String
-        val selectionArgs: Array<String>
+        val conditions = mutableListOf<String>()
+        val args = mutableListOf<String>()
+
+        conditions.add("$COL_PACKAGE_NAME = ?")
+        args.add(packageName)
 
         if (!query.isNullOrBlank()) {
-            selection = "$COL_PACKAGE_NAME = ? AND ($COL_TITLE LIKE ? OR $COL_TEXT LIKE ?)"
+            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ?)")
             val pattern = "%$query%"
-            selectionArgs = arrayOf(packageName, pattern, pattern)
-        } else {
-            selection = "$COL_PACKAGE_NAME = ?"
-            selectionArgs = arrayOf(packageName)
+            args.add(pattern)
+            args.add(pattern)
         }
+
+        if (mediaOnly) {
+            conditions.add("$COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != ''")
+        }
+
+        if (deletedOnly) {
+            conditions.add("$COL_IS_DELETED = 1")
+        }
+
+        val selection = conditions.joinToString(" AND ")
+        val selectionArgs = args.toTypedArray()
 
         db.query(
             TABLE_NOTIFICATIONS,
@@ -298,8 +364,11 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     private fun cursorToNotification(cursor: Cursor): NotificationItem {
         val mediaUriIndex = cursor.getColumnIndex(COL_MEDIA_URI)
         val mediaTypeIndex = cursor.getColumnIndex(COL_MEDIA_TYPE)
+        val isDeletedIndex = cursor.getColumnIndex(COL_IS_DELETED)
+
         val mediaUri = if (mediaUriIndex != -1 && !cursor.isNull(mediaUriIndex)) cursor.getString(mediaUriIndex) else null
         val mediaType = if (mediaTypeIndex != -1 && !cursor.isNull(mediaTypeIndex)) cursor.getString(mediaTypeIndex) else null
+        val isDeleted = if (isDeletedIndex != -1) cursor.getInt(isDeletedIndex) == 1 else false
 
         return NotificationItem(
             id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_ID)),
@@ -314,7 +383,8 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             groupTitle = cursor.getString(cursor.getColumnIndexOrThrow(COL_GROUP_TITLE)),
             notificationKey = cursor.getString(cursor.getColumnIndexOrThrow(COL_NOTIFICATION_KEY)),
             mediaUri = mediaUri,
-            mediaType = mediaType
+            mediaType = mediaType,
+            isDeletedMessage = isDeleted
         )
     }
 }

@@ -29,14 +29,23 @@ class NotificationRepository private constructor(private val context: Context) {
         dbHelper.insertNotification(item)
     }
 
-    suspend fun getNotifications(packageName: String? = null, query: String? = null, limit: Int = 100): List<NotificationItem> =
-        withContext(Dispatchers.IO) {
-            if (packageName != null) {
-                dbHelper.getNotificationsByPackage(packageName, query, limit)
-            } else {
-                dbHelper.getAllNotifications(query, limit)
-            }
+    suspend fun markMessageDeleted(packageName: String, title: String): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.markLatestMatchingAsDeleted(packageName, title)
+    }
+
+    suspend fun getNotifications(
+        packageName: String? = null,
+        query: String? = null,
+        limit: Int = 100,
+        mediaOnly: Boolean = false,
+        deletedOnly: Boolean = false
+    ): List<NotificationItem> = withContext(Dispatchers.IO) {
+        if (packageName != null) {
+            dbHelper.getNotificationsByPackage(packageName, query, limit, mediaOnly, deletedOnly)
+        } else {
+            dbHelper.getAllNotifications(query, limit, mediaOnly, deletedOnly)
         }
+    }
 
     suspend fun deleteNotification(id: Long): Boolean = withContext(Dispatchers.IO) {
         dbHelper.deleteNotification(id)

@@ -41,7 +41,16 @@ class HomeViewModel(private val context: Context) : ViewModel() {
             _uiState.update { it.copy(isLoading = true) }
             val currentFilter = _uiState.value.selectedAppFilter
             val query = _uiState.value.searchQuery.ifBlank { null }
-            val notifs = repository.getNotifications(packageName = currentFilter, query = query, limit = 200)
+            val mediaOnly = _uiState.value.mediaOnlyFilter
+            val deletedOnly = _uiState.value.deletedOnlyFilter
+
+            val notifs = repository.getNotifications(
+                packageName = currentFilter,
+                query = query,
+                limit = 200,
+                mediaOnly = mediaOnly,
+                deletedOnly = deletedOnly
+            )
             val total = repository.getTotalNotificationCount()
             _uiState.update {
                 it.copy(
@@ -67,6 +76,16 @@ class HomeViewModel(private val context: Context) : ViewModel() {
 
     fun onAppFilterSelected(packageName: String?) {
         _uiState.update { it.copy(selectedAppFilter = packageName) }
+        loadData()
+    }
+
+    fun toggleMediaOnlyFilter() {
+        _uiState.update { it.copy(mediaOnlyFilter = !it.mediaOnlyFilter) }
+        loadData()
+    }
+
+    fun toggleDeletedOnlyFilter() {
+        _uiState.update { it.copy(deletedOnlyFilter = !it.deletedOnlyFilter) }
         loadData()
     }
 

@@ -16,5 +16,6 @@ data class NotificationItem(
     val groupTitle: String? = null,
     val notificationKey: String? = null,
     val mediaUri: String? = null,
-    val mediaType: String? = null
+    val mediaType: String? = null,
+    val isDeletedMessage: Boolean = false
 )

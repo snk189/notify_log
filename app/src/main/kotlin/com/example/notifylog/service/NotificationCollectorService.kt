@@ -45,6 +45,12 @@ class NotificationCollectorService : NotificationListenerService() {
             "ongoing voice call",
             "ongoing video call"
         )
+
+        private val DELETED_MESSAGE_PHRASES = setOf(
+            "this message was deleted",
+            "this message was deleted by the sender",
+            "this message was deleted by"
+        )
     }
 
     override fun onCreate() {
@@ -90,6 +96,21 @@ class NotificationCollectorService : NotificationListenerService() {
 
         val subText = extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()?.trim()
 
+        val lowerText = text.lowercase(Locale.ROOT)
+
+        // Check if this is a "This message was deleted" notification from WhatsApp / Telegram
+        if (DELETED_MESSAGE_PHRASES.any { lowerText.contains(it) }) {
+            serviceScope.launch {
+                try {
+                    repository.markMessageDeleted(packageName, title)
+                    Log.d(TAG, "Flagged deleted message for $packageName / $title")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error flagging deleted message", e)
+                }
+            }
+            return
+        }
+
         // Extract media thumbnail if present
         var mediaUri: String? = null
         var mediaType: String? = null
@@ -132,7 +153,6 @@ class NotificationCollectorService : NotificationListenerService() {
             return
         }
 
-        val lowerText = text.lowercase(Locale.ROOT)
         if (IGNORED_PHRASES.any { lowerText.contains(it) }) {
             return
         }
@@ -174,7 +194,8 @@ class NotificationCollectorService : NotificationListenerService() {
                         groupTitle = conversationTitle,
                         notificationKey = sbn.key,
                         mediaUri = mediaUri,
-                        mediaType = mediaType
+                        mediaType = mediaType,
+                        isDeletedMessage = false
                     )
 
                     repository.saveNotification(item)

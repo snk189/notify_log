@@ -14,5 +14,7 @@ data class HomeUiState(
     val showClearAllDialog: Boolean = false,
     val filterApps: List<TrackedApp> = emptyList(),
     val selectedAppFilter: String? = null,
+    val mediaOnlyFilter: Boolean = false,
+    val deletedOnlyFilter: Boolean = false,
     val previewImageUri: String? = null
 )
