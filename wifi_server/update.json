@@ -1,0 +1,6 @@
+{
+  "versionCode": 5,
+  "versionName": "1.4",
+  "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
+  "changeLog": "Fixed TopAppBar wrapping/layout mismatch, filtered noise download progress, enabled in-app Wi-Fi auto-updates."
+}

@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.notifylog"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     buildTypes {
@@ -91,6 +91,7 @@ val desktopApkDir = file(System.getProperty("user.home") + "/Desktop").let {
 val debugApkInput = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
 val desktopApkFile = File(desktopApkDir, "NotifyLog.apk")
 val rootApkFile = File(rootProject.projectDir, "NotifyLog_new.apk")
+val wifiServerApkFile = File(rootProject.projectDir, "wifi_server/NotifyLog.apk")
 
 tasks.register("copyDebugApkToDesktop") {
     dependsOn("packageDebug")
@@ -109,13 +110,16 @@ tasks.register("copyDebugApkToDesktop") {
 tasks.register("copyDebugApkToRoot") {
     dependsOn("packageDebug")
     inputs.file(debugApkInput)
-    outputs.file(rootApkFile)
+    outputs.files(rootApkFile, wifiServerApkFile)
     doLast {
         val src = inputs.files.singleFile
-        val dst = outputs.files.singleFile
+        val dstList = outputs.files.toList()
         if (src.exists()) {
-            src.copyTo(dst, overwrite = true)
-            println("Copied APK to root: ${dst.absolutePath}")
+            for (dst in dstList) {
+                dst.parentFile?.mkdirs()
+                src.copyTo(dst, overwrite = true)
+                println("Copied APK to: ${dst.absolutePath}")
+            }
         }
     }
 }

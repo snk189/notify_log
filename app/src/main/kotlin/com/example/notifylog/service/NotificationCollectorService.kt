@@ -50,7 +50,13 @@ class NotificationCollectorService : NotificationListenerService() {
             "running in the background",
             "incoming call",
             "ongoing voice call",
-            "ongoing video call"
+            "ongoing video call",
+            "downloading document",
+            "downloading media",
+            "downloading video",
+            "downloading photo",
+            "sending document",
+            "sending media"
         )
 
         private val DELETED_MESSAGE_PHRASES = setOf(
@@ -150,8 +156,9 @@ class NotificationCollectorService : NotificationListenerService() {
         }
 
         val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        val isProgress = extras.containsKey(Notification.EXTRA_PROGRESS) || extras.containsKey(Notification.EXTRA_PROGRESS_MAX)
         val lowerFallback = fallbackText.lowercase(Locale.ROOT)
-        if (isOngoing && ONGOING_NOISE_PHRASES.any { lowerFallback.contains(it) }) {
+        if ((isOngoing || isProgress) && ONGOING_NOISE_PHRASES.any { lowerFallback.contains(it) }) {
             return
         }
         // Skip silent media transport controls if there is no text content

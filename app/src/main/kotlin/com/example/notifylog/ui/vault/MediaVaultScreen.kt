@@ -326,12 +326,16 @@ fun MediaVaultScreen(
                         Text(
                             text = "Media Vault",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Text(
                             text = "${uiState.items.size} captured files & attachments",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 },
@@ -340,7 +344,7 @@ fun MediaVaultScreen(
                         onClick = { viewModel.toggleAutoSave() },
                         label = {
                             Text(
-                                text = if (uiState.isAutoSaveEnabled) "Auto-Save ON" else "Auto-Save",
+                                text = if (uiState.isAutoSaveEnabled) "Auto-Save" else "Manual",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         },

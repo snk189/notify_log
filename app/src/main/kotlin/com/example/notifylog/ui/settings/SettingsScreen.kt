@@ -29,12 +29,16 @@ import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -44,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +90,13 @@ fun SettingsScreen(
 
     var autoSaveEnabled by remember { mutableStateOf(prefs.isAutoSaveMediaEnabled) }
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
+
+    var serverIpInput by remember { mutableStateOf("192.168.0.102") }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var availableUpdate by remember { mutableStateOf<com.example.notifylog.util.AppUpdateManager.UpdateInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
 
     fun refreshState() {
         notifAccessGranted = PermissionUtils.isNotificationAccessGranted(context)
@@ -283,6 +295,132 @@ fun SettingsScreen(
                                     prefs.isSyncWhatsAppLocalEnabled = enabled
                                     syncWhatsAppLocal = enabled
                                 }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                SectionHeader("Wi-Fi App Updates")
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Wi-Fi Server Auto-Update",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Update NotifyLog directly over your local Wi-Fi without manual file transfers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = serverIpInput,
+                            onValueChange = { serverIpInput = it.trim() },
+                            label = { Text("PC / Server IP (Port 8085)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        isCheckingUpdate = true
+                                        updateStatusText = "Connecting to http://$serverIpInput:8085..."
+                                        val info = com.example.notifylog.util.AppUpdateManager.checkUpdate(
+                                            com.example.notifylog.util.AppUpdateManager.getUpdateServerUrl(serverIpInput)
+                                        )
+                                        isCheckingUpdate = false
+                                        if (info != null) {
+                                            availableUpdate = info
+                                            updateStatusText = "New build ready: v${info.versionName} (Build ${info.versionCode})\n${info.changeLog}"
+                                        } else {
+                                            updateStatusText = "Server reached or no update file found at http://$serverIpInput:8085."
+                                        }
+                                    }
+                                },
+                                enabled = !isCheckingUpdate && !isDownloadingUpdate
+                            ) {
+                                if (isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Text("Check Update")
+                            }
+
+                            availableUpdate?.let { upd ->
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            isDownloadingUpdate = true
+                                            updateStatusText = "Downloading update over Wi-Fi..."
+                                            val file = com.example.notifylog.util.AppUpdateManager.downloadApk(
+                                                context = context,
+                                                apkUrl = upd.apkUrl
+                                            ) { p -> downloadProgress = p }
+                                            isDownloadingUpdate = false
+                                            if (file != null) {
+                                                updateStatusText = "Download complete. Opening package installer..."
+                                                com.example.notifylog.util.AppUpdateManager.installApk(context, file)
+                                            } else {
+                                                updateStatusText = "Failed to download update APK."
+                                            }
+                                        }
+                                    },
+                                    enabled = !isDownloadingUpdate
+                                ) {
+                                    if (isDownloadingUpdate) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+                                    Text("Install Update")
+                                }
+                            }
+                        }
+
+                        updateStatusText?.let { msg ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
