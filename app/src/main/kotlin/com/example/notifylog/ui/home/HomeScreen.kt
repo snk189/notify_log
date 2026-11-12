@@ -315,10 +315,13 @@ fun HomeScreen(
                     leadingIcon = {
                         Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
-                    label = { Text("Deleted") },
+                    label = {
+                        Text(if (uiState.deletedCount > 0) "Deleted (${uiState.deletedCount})" else "Deleted")
+                    },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                        selectedContainerColor = MaterialTheme.colorScheme.error,
+                        selectedLabelColor = MaterialTheme.colorScheme.onError,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onError
                     )
                 )
             }

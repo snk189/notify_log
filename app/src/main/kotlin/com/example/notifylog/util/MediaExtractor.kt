@@ -17,7 +17,7 @@ import java.util.Locale
 
 data class ExtractedMedia(
     val mediaUri: String? = null,
-    val mediaType: String? = null,      // photo, sticker, gif, video, audio, document, thumbnail
+    val mediaType: String? = null,      // photo, sticker, gif, video, audio, document
     val mediaMimeType: String? = null,
     val mediaName: String? = null,
     val mediaMeta: String? = null
@@ -45,6 +45,43 @@ object MediaExtractor {
         }
     }
 
+    /**
+     * Extracts media for a single MessagingStyle message bundle using ONLY its own data URI/MIME.
+     * Never falls back to notification-level EXTRA_LARGE_ICON (which is the group/contact profile photo).
+     */
+    fun extractFromMessageBundle(
+        context: Context,
+        bundle: Bundle,
+        packageName: String,
+        messageText: String
+    ): ExtractedMedia {
+        val hint = parseMediaHintFromText(messageText)
+        val uri = getParcelableCompat<Uri>(bundle, "uri")
+        if (uri != null) {
+            val mimeType = bundle.getString("type")
+                ?: try { context.contentResolver.getType(uri) } catch (_: Exception) { null }
+                ?: hint.mediaMimeType
+
+            val detectedType = classifyType(mimeType, hint.mediaType, uri.toString())
+            val ext = extensionForMime(mimeType, detectedType)
+            val savedPath = copyContentUriToInternal(context, uri, packageName, detectedType, ext)
+            if (savedPath != null) {
+                return ExtractedMedia(
+                    mediaUri = savedPath,
+                    mediaType = detectedType,
+                    mediaMimeType = mimeType ?: defaultMimeForType(detectedType),
+                    mediaName = hint.mediaName ?: defaultNameForType(detectedType),
+                    mediaMeta = hint.mediaMeta
+                )
+            }
+        }
+        return hint
+    }
+
+    /**
+     * Extracts genuine attachment media from a notification without ever mistaking contact/group
+     * avatars (EXTRA_LARGE_ICON, EXTRA_LARGE_ICON_BIG, WearableExtender.background) for media.
+     */
     fun extractFromNotification(
         context: Context,
         notification: Notification,
@@ -60,29 +97,20 @@ object MediaExtractor {
             return uriResult
         }
 
-        // 2. Check EXTRA_PICTURE (BigPictureStyle)
+        // 2. Check BigPictureStyle EXTRA_PICTURE (never EXTRA_LARGE_ICON / WearableExtender avatars)
         val pictureBitmap = extractBitmap(context, extras, NotificationCompat.EXTRA_PICTURE)
             ?: extractBitmap(context, extras, "android.pictureIcon")
         if (pictureBitmap != null) {
-            val type = hint.mediaType ?: "photo"
-            val savedPath = saveBitmapPng(context, pictureBitmap, packageName, type)
-            if (savedPath != null) {
-                return ExtractedMedia(
-                    mediaUri = savedPath,
-                    mediaType = type,
-                    mediaMimeType = "image/png",
-                    mediaName = hint.mediaName ?: defaultNameForType(type),
-                    mediaMeta = hint.mediaMeta
-                )
+            val largeAvatar = extractBitmap(context, extras, NotificationCompat.EXTRA_LARGE_ICON)
+                ?: extractBitmap(context, extras, NotificationCompat.EXTRA_LARGE_ICON_BIG)
+            val isSameAsAvatar = largeAvatar != null && try {
+                pictureBitmap.sameAs(largeAvatar)
+            } catch (_: Exception) {
+                false
             }
-        }
-
-        // 3. Check WearableExtender background image
-        try {
-            val wearableBg: Bitmap? = NotificationCompat.WearableExtender(notification).background
-            if (wearableBg != null) {
+            if (!isSameAsAvatar) {
                 val type = hint.mediaType ?: "photo"
-                val savedPath = saveBitmapPng(context, wearableBg, packageName, type)
+                val savedPath = saveBitmapPng(context, pictureBitmap, packageName, type)
                 if (savedPath != null) {
                     return ExtractedMedia(
                         mediaUri = savedPath,
@@ -93,27 +121,10 @@ object MediaExtractor {
                     )
                 }
             }
-        } catch (_: Exception) {
         }
 
-        // 4. Check EXTRA_LARGE_ICON_BIG or EXTRA_LARGE_ICON when the message indicates media
+        // 3. When auto-download is OFF and there's no URI or BigPicture, preserve text media metadata only
         if (hint.mediaType != null) {
-            val largeBitmap = extractBitmap(context, extras, NotificationCompat.EXTRA_LARGE_ICON_BIG)
-                ?: extractBitmap(context, extras, NotificationCompat.EXTRA_LARGE_ICON)
-            if (largeBitmap != null) {
-                val savedPath = saveBitmapPng(context, largeBitmap, packageName, hint.mediaType)
-                if (savedPath != null) {
-                    return ExtractedMedia(
-                        mediaUri = savedPath,
-                        mediaType = hint.mediaType,
-                        mediaMimeType = "image/png",
-                        mediaName = hint.mediaName ?: defaultNameForType(hint.mediaType),
-                        mediaMeta = hint.mediaMeta
-                    )
-                }
-            }
-
-            // Even without a bitmap (e.g. Document or Voice note with auto-download OFF), preserve media metadata!
             return hint
         }
 
@@ -129,12 +140,11 @@ object MediaExtractor {
         val keys = listOf(NotificationCompat.EXTRA_MESSAGES, NotificationCompat.EXTRA_HISTORIC_MESSAGES)
         for (key in keys) {
             val rawArray = getParcelableArrayCompat(extras, key) ?: continue
-            // Iterate backwards so the newest message with media wins
             for (i in rawArray.indices.reversed()) {
                 val bundle = rawArray[i] as? Bundle ?: continue
                 val uri = getParcelableCompat<Uri>(bundle, "uri") ?: continue
                 val mimeType = bundle.getString("type")
-                    ?: context.contentResolver.getType(uri)
+                    ?: try { context.contentResolver.getType(uri) } catch (_: Exception) { null }
                     ?: hint.mediaMimeType
 
                 val detectedType = classifyType(mimeType, hint.mediaType, uri.toString())
@@ -165,7 +175,7 @@ object MediaExtractor {
             val mediaDir = File(context.filesDir, "notification_media")
             if (!mediaDir.exists()) mediaDir.mkdirs()
             val safePkg = packageName.replace(".", "_")
-            val file = File(mediaDir, "${safePkg}_${type}_${System.currentTimeMillis()}.$ext")
+            val file = File(mediaDir, "${safePkg}_${type}_${System.nanoTime()}.$ext")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(file).use { output ->
                     input.copyTo(output)
@@ -191,7 +201,7 @@ object MediaExtractor {
             val mediaDir = File(context.filesDir, "notification_media")
             if (!mediaDir.exists()) mediaDir.mkdirs()
             val safePkg = packageName.replace(".", "_")
-            val file = File(mediaDir, "${safePkg}_${type}_${System.currentTimeMillis()}.png")
+            val file = File(mediaDir, "${safePkg}_${type}_${System.nanoTime()}.png")
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
             }
@@ -217,7 +227,7 @@ object MediaExtractor {
     }
 
     @Suppress("DEPRECATION")
-    private fun getParcelableArrayCompat(bundle: Bundle, key: String): Array<Parcelable>? {
+    fun getParcelableArrayCompat(bundle: Bundle, key: String): Array<Parcelable>? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             bundle.getParcelableArray(key, Parcelable::class.java)
         } else {

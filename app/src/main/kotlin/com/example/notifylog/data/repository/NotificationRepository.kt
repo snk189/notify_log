@@ -41,10 +41,37 @@ class NotificationRepository private constructor(private val context: Context) {
         id
     }
 
-    suspend fun markMessageDeleted(packageName: String, title: String): Boolean = withContext(Dispatchers.IO) {
-        val updated = dbHelper.markLatestMatchingAsDeleted(packageName, title)
-        if (updated) notifyChanged()
-        updated
+    suspend fun saveNotificationIfUnique(item: NotificationItem): Long = withContext(Dispatchers.IO) {
+        if (dbHelper.hasDuplicateMessage(item.packageName, item.title, item.text, item.timestamp)) {
+            return@withContext -1L
+        }
+        val id = dbHelper.insertNotification(item)
+        if (id > 0) notifyChanged()
+        id
+    }
+
+    suspend fun markMessageDeletedOrInsert(
+        fallbackItem: NotificationItem,
+        senderHint: String? = null,
+        groupTitle: String? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        val updated = dbHelper.markLatestMatchingAsDeleted(
+            packageName = fallbackItem.packageName,
+            title = fallbackItem.title,
+            senderHint = senderHint,
+            groupTitle = groupTitle
+        )
+        if (updated) {
+            notifyChanged()
+            return@withContext true
+        }
+        // Even if the original message wasn't captured beforehand, still log a highlighted Deleted alert
+        if (!dbHelper.hasRecentDeletedRecord(fallbackItem.packageName, fallbackItem.title, fallbackItem.timestamp)) {
+            dbHelper.insertNotification(fallbackItem.copy(isDeletedMessage = true))
+            notifyChanged()
+            return@withContext true
+        }
+        false
     }
 
     suspend fun setBookmarked(id: Long, bookmarked: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -134,7 +161,8 @@ class NotificationRepository private constructor(private val context: Context) {
             } catch (_: Exception) {
                 false
             }
-            val defaultTracked = !isSystem
+            // Track all real apps deeply (including pre-installed Messages, Phone, Gmail), muting only internal Android OS chrome
+            val defaultTracked = packageName != "android" && packageName != "com.android.systemui"
             dbHelper.setAppTracked(packageName, appName, defaultTracked, isSystem)
             defaultTracked
         }

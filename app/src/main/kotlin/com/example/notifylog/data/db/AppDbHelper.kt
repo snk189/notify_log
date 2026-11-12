@@ -141,27 +141,108 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         return db.insert(TABLE_NOTIFICATIONS, null, values)
     }
 
-    fun markLatestMatchingAsDeleted(packageName: String, title: String): Boolean {
-        val db = writableDatabase
-        val cursor = db.query(
+    fun hasDuplicateMessage(
+        packageName: String,
+        title: String,
+        text: String,
+        timestamp: Long
+    ): Boolean {
+        val db = readableDatabase
+        db.query(
             TABLE_NOTIFICATIONS,
             arrayOf(COL_ID),
-            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_IS_DELETED = 0",
-            arrayOf(packageName, title),
+            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_TEXT = ? AND ABS($COL_TIMESTAMP - ?) < 1500",
+            arrayOf(packageName, title, text, timestamp.toString()),
             null,
             null,
-            "$COL_TIMESTAMP DESC",
+            null,
             "1"
-        )
-        var updated = false
-        cursor.use {
-            if (it.moveToFirst()) {
-                val id = it.getLong(0)
-                val cv = ContentValues().apply { put(COL_IS_DELETED, 1) }
-                updated = db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    fun hasRecentDeletedRecord(
+        packageName: String,
+        title: String,
+        timestamp: Long
+    ): Boolean {
+        val db = readableDatabase
+        db.query(
+            TABLE_NOTIFICATIONS,
+            arrayOf(COL_ID),
+            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_IS_DELETED = 1 AND ABS($COL_TIMESTAMP - ?) < 4000",
+            arrayOf(packageName, title, timestamp.toString()),
+            null,
+            null,
+            null,
+            "1"
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    fun markLatestMatchingAsDeleted(
+        packageName: String,
+        title: String,
+        senderHint: String? = null,
+        groupTitle: String? = null
+    ): Boolean {
+        val db = writableDatabase
+        val cleanGroup = groupTitle?.trim()?.takeIf { it.isNotBlank() }
+        val cleanSender = senderHint?.trim()?.takeIf { it.isNotBlank() }
+
+        val queries = mutableListOf<Pair<String, Array<String>>>()
+        // 1. Exact title match (e.g. "Alice" or "Friends Group • Alice")
+        queries.add("$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_IS_DELETED = 0" to arrayOf(packageName, title))
+        // 2. Group + Sender match (in case earlier entry used group_title column or bullet format)
+        if (cleanGroup != null && cleanSender != null) {
+            queries.add(
+                "$COL_PACKAGE_NAME = ? AND ($COL_GROUP_TITLE = ? OR $COL_TITLE LIKE ?) AND $COL_TITLE LIKE ? AND $COL_IS_DELETED = 0" to
+                    arrayOf(packageName, cleanGroup, "$cleanGroup%", "%$cleanSender%")
+            )
+        }
+        // 3. Sender name match inside group or DM
+        if (cleanSender != null) {
+            queries.add(
+                "$COL_PACKAGE_NAME = ? AND ($COL_TITLE = ? OR $COL_TITLE LIKE ?) AND $COL_IS_DELETED = 0" to
+                    arrayOf(packageName, cleanSender, "%• $cleanSender")
+            )
+        }
+        // 4. Normalized chat/group prefix match
+        if (cleanGroup != null) {
+            queries.add(
+                "$COL_PACKAGE_NAME = ? AND ($COL_GROUP_TITLE = ? OR $COL_TITLE LIKE ?) AND $COL_IS_DELETED = 0" to
+                    arrayOf(packageName, cleanGroup, "$cleanGroup%")
+            )
+        } else {
+            queries.add(
+                "$COL_PACKAGE_NAME = ? AND $COL_TITLE LIKE ? AND $COL_IS_DELETED = 0" to
+                    arrayOf(packageName, "$title%")
+            )
+        }
+
+        for ((whereClause, whereArgs) in queries) {
+            db.query(
+                TABLE_NOTIFICATIONS,
+                arrayOf(COL_ID),
+                whereClause,
+                whereArgs,
+                null,
+                null,
+                "$COL_TIMESTAMP DESC",
+                "1"
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    val cv = ContentValues().apply { put(COL_IS_DELETED, 1) }
+                    if (db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0) {
+                        return true
+                    }
+                }
             }
         }
-        return updated
+        return false
     }
 
     fun setBookmarked(id: Long, bookmarked: Boolean): Boolean {
