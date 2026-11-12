@@ -1,18 +1,15 @@
 package com.example.notifylog.service
 
-import android.app.Notification
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Icon
-import android.os.Build
-import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.example.notifylog.data.model.NotificationItem
+import com.example.notifylog.data.prefs.AppPreferences
 import com.example.notifylog.data.repository.NotificationRepository
 import com.example.notifylog.util.AppIconUtils
+import com.example.notifylog.util.MediaExtractor
+import com.example.notifylog.util.MediaStorageUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 class NotificationCollectorService : NotificationListenerService() {
 
     private lateinit var repository: NotificationRepository
+    private lateinit var prefs: AppPreferences
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
@@ -49,13 +47,15 @@ class NotificationCollectorService : NotificationListenerService() {
         private val DELETED_MESSAGE_PHRASES = setOf(
             "this message was deleted",
             "this message was deleted by the sender",
-            "this message was deleted by"
+            "this message was deleted by",
+            "message was deleted"
         )
     }
 
     override fun onCreate() {
         super.onCreate()
         repository = NotificationRepository.getInstance(applicationContext)
+        prefs = AppPreferences.getInstance(applicationContext)
         Log.d(TAG, "NotificationCollectorService created")
     }
 
@@ -95,10 +95,9 @@ class NotificationCollectorService : NotificationListenerService() {
         }
 
         val subText = extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT)?.toString()?.trim()
-
         val lowerText = text.lowercase(Locale.ROOT)
 
-        // Check if this is a "This message was deleted" notification from WhatsApp / Telegram
+        // Flag deleted-for-everyone messages instead of losing original message
         if (DELETED_MESSAGE_PHRASES.any { lowerText.contains(it) }) {
             serviceScope.launch {
                 try {
@@ -111,49 +110,18 @@ class NotificationCollectorService : NotificationListenerService() {
             return
         }
 
-        // Extract media thumbnail if present
-        var mediaUri: String? = null
-        var mediaType: String? = null
-
-        try {
-            var extractedBitmap: Bitmap? = null
-
-            // 1. Check EXTRA_PICTURE (BigPictureStyle)
-            if (extras.containsKey(NotificationCompat.EXTRA_PICTURE)) {
-                val pic = extras.get(NotificationCompat.EXTRA_PICTURE)
-                if (pic is Bitmap) {
-                    extractedBitmap = pic
-                    mediaType = "image"
-                }
-            }
-
-            // 2. Check EXTRA_LARGE_ICON if no picture yet
-            if (extractedBitmap == null && extras.containsKey(NotificationCompat.EXTRA_LARGE_ICON)) {
-                val largeIcon = extras.get(NotificationCompat.EXTRA_LARGE_ICON)
-                if (largeIcon is Bitmap) {
-                    extractedBitmap = largeIcon
-                    mediaType = "thumbnail"
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && largeIcon is Icon) {
-                    val drawable = largeIcon.loadDrawable(applicationContext)
-                    if (drawable is BitmapDrawable) {
-                        extractedBitmap = drawable.bitmap
-                        mediaType = "thumbnail"
-                    }
-                }
-            }
-
-            if (extractedBitmap != null) {
-                mediaUri = AppIconUtils.saveMediaBitmap(applicationContext, extractedBitmap, prefix = packageName)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error extracting notification media", e)
-        }
-
-        if (title.isBlank() && text.isBlank() && mediaUri == null) {
+        if (IGNORED_PHRASES.any { lowerText.contains(it) }) {
             return
         }
 
-        if (IGNORED_PHRASES.any { lowerText.contains(it) }) {
+        val extracted = MediaExtractor.extractFromNotification(
+            context = applicationContext,
+            notification = notification,
+            packageName = packageName,
+            text = text
+        )
+
+        if (title.isBlank() && text.isBlank() && extracted.mediaUri == null) {
             return
         }
 
@@ -161,7 +129,7 @@ class NotificationCollectorService : NotificationListenerService() {
         val conversationTitle = extras.getCharSequence(NotificationCompat.EXTRA_CONVERSATION_TITLE)?.toString()
         val postTime = if (sbn.postTime > 0) sbn.postTime else System.currentTimeMillis()
 
-        val deduplicationKey = "$packageName|$title|$text"
+        val deduplicationKey = "$packageName|$title|$text|${extracted.mediaType ?: ""}"
         val currentTime = System.currentTimeMillis()
         val lastSeen = recentNotificationTimestamps[deduplicationKey]
 
@@ -181,6 +149,18 @@ class NotificationCollectorService : NotificationListenerService() {
                     val appName = AppIconUtils.getAppName(applicationContext, packageName)
                     val effectiveTitle = if (title.isBlank()) appName else title
 
+                    var autoSaved = false
+                    if (extracted.mediaUri != null && prefs.isAutoSaveMediaEnabled) {
+                        autoSaved = MediaStorageUtils.saveFileToDevice(
+                            context = applicationContext,
+                            filePath = extracted.mediaUri,
+                            mediaType = extracted.mediaType,
+                            mimeType = extracted.mediaMimeType,
+                            customName = extracted.mediaName,
+                            showToast = false
+                        )
+                    }
+
                     val item = NotificationItem(
                         id = 0L,
                         packageName = packageName,
@@ -193,13 +173,21 @@ class NotificationCollectorService : NotificationListenerService() {
                         isGroup = isGroup,
                         groupTitle = conversationTitle,
                         notificationKey = sbn.key,
-                        mediaUri = mediaUri,
-                        mediaType = mediaType,
-                        isDeletedMessage = false
+                        mediaUri = extracted.mediaUri,
+                        mediaType = extracted.mediaType,
+                        mediaMimeType = extracted.mediaMimeType,
+                        mediaName = extracted.mediaName,
+                        mediaMeta = extracted.mediaMeta,
+                        isDeletedMessage = false,
+                        isBookmarked = false,
+                        isSavedToDevice = autoSaved
                     )
 
                     repository.saveNotification(item)
-                    Log.d(TAG, "Saved notification from $appName ($packageName): $title - $text (media: $mediaUri)")
+                    Log.d(
+                        TAG,
+                        "Saved: $appName | $effectiveTitle | type=${extracted.mediaType} | uri=${extracted.mediaUri}"
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error saving notification", e)

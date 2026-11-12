@@ -2,16 +2,11 @@ package com.example.notifylog.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
-import android.graphics.BitmapFactory
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,69 +16,73 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.HistoryEdu
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material.icons.filled.PlayCircleFilled
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.util.DateUtils
+import com.example.notifylog.util.MediaExtractor
+import com.example.notifylog.util.MediaStorageUtils
 import java.io.File
-import java.io.FileInputStream
-import java.io.OutputStream
 
 @Composable
 fun NotificationCard(
     item: NotificationItem,
     onClick: () -> Unit,
     onDelete: () -> Unit,
-    onImageClick: ((String) -> Unit)? = null,
+    onToggleBookmark: () -> Unit = {},
+    onMediaClick: ((NotificationItem) -> Unit)? = null,
+    onSaveMedia: ((NotificationItem) -> Unit)? = null,
+    onLinkWhatsAppMedia: ((NotificationItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageBitmap = remember(item.mediaUri) {
-        if (!item.mediaUri.isNullOrEmpty()) {
-            val file = File(item.mediaUri)
-            if (file.exists()) {
-                try {
-                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                } catch (e: Exception) {
-                    null
-                }
-            } else null
-        } else null
+    val hasMediaFile = remember(item.mediaUri) {
+        !item.mediaUri.isNullOrBlank() && File(item.mediaUri).exists()
+    }
+    val isRisky = remember(item.mediaName, item.text) {
+        MediaExtractor.isRiskyDocument(item.mediaName, item.text)
     }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
         colors = if (item.isDeletedMessage) {
             CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
             )
         } else {
-            CardDefaults.cardColors()
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            )
         },
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
@@ -99,23 +98,46 @@ fun NotificationCard(
                 AppIconBadge(
                     packageName = item.packageName,
                     appName = item.appName,
-                    size = 32.dp
+                    size = 34.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = item.appName,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
                         )
+                        if (item.isGroup) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Group",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
                         if (item.isDeletedMessage) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "• Deleted in chat",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Deleted in chat",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                     Text(
@@ -126,126 +148,196 @@ fun NotificationCard(
                 }
 
                 IconButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Notification Message", "${item.title}: ${item.text}")
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, "Copied message to clipboard", Toast.LENGTH_SHORT).show()
-                    }
+                    onClick = onToggleBookmark,
+                    modifier = Modifier.size(34.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy message",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        imageVector = if (item.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        contentDescription = "Star",
+                        tint = if (item.isBookmarked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
 
-                IconButton(onClick = onDelete) {
+                IconButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("Notification", "${item.title}: ${item.text}")
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copy",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(34.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleMedium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             if (item.text.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = item.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            if (imageBitmap != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable {
-                            item.mediaUri?.let { onImageClick?.invoke(it) }
-                        }
-                ) {
-                    Image(
-                        bitmap = imageBitmap,
-                        contentDescription = "Notification Media Preview",
-                        modifier = Modifier.fillMaxWidth(),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-
+            if (!item.mediaType.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(
-                    onClick = {
-                        item.mediaUri?.let { uri ->
-                            saveImageToGallery(context, uri)
+                MediaTypeBadge(
+                    mediaType = item.mediaType,
+                    isSaved = item.isSavedToDevice,
+                    isRisky = isRisky
+                )
+            }
+
+            if (hasMediaFile && item.mediaUri != null) {
+                val path = item.mediaUri
+                Spacer(modifier = Modifier.height(10.dp))
+
+                when {
+                    isPlayableAudioFile(path) -> {
+                        InlineAudioPlayerBar(
+                            filePath = path,
+                            title = item.mediaName ?: "Voice / Audio",
+                            meta = item.mediaMeta
+                        )
+                    }
+                    isPdfFile(path) || (item.mediaType == "document" && !isVisualImageFile(path)) -> {
+                        DocumentOrPendingMediaCard(
+                            item = item,
+                            onFindLocalWhatsApp = { onLinkWhatsAppMedia?.invoke(item) },
+                            onOpenPreview = { onMediaClick?.invoke(item) },
+                            onSave = { onSaveMedia?.invoke(item) }
+                        )
+                    }
+                    else -> {
+                        val isSticker = item.mediaType == "sticker"
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(if (isSticker) 150.dp else 190.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSticker) MaterialTheme.colorScheme.surfaceContainerHigh
+                                    else Color(0xFF0E1225)
+                                )
+                                .clickable { onMediaClick?.invoke(item) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedOrStaticImagePreview(
+                                filePath = path,
+                                isSticker = isSticker,
+                                contentScale = if (isSticker) ContentScale.Fit else ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(if (isSticker) 150.dp else 190.dp)
+                                    .padding(if (isSticker) 12.dp else 0.dp)
+                            )
+
+                            if (item.mediaType == "video" && !isPlayableVideoFile(path)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.PlayCircleFilled,
+                                        contentDescription = "Video preview",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                item.mediaMeta?.let { dur ->
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.68f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Preview • $dur",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    },
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save to Gallery")
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    MediaStorageUtils.shareFile(context, path, item.mediaMimeType, item.title)
+                                }
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Share")
+                            }
+                            FilledTonalButton(
+                                onClick = { onSaveMedia?.invoke(item) }
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (item.isSavedToDevice) "Saved" else "Save")
+                            }
+                        }
+                    }
                 }
+            } else if (item.mediaType in listOf("document", "audio", "video", "sticker", "photo", "gif")) {
+                // Notification had a media indicator (e.g. document/voice note/video) with no inline bitmap because auto-download is OFF
+                Spacer(modifier = Modifier.height(10.dp))
+                DocumentOrPendingMediaCard(
+                    item = item,
+                    onFindLocalWhatsApp = { onLinkWhatsAppMedia?.invoke(item) },
+                    onOpenPreview = { onMediaClick?.invoke(item) },
+                    onSave = { onSaveMedia?.invoke(item) }
+                )
             }
         }
-    }
-}
-
-fun saveImageToGallery(context: Context, filePath: String) {
-    try {
-        val srcFile = File(filePath)
-        if (!srcFile.exists()) {
-            Toast.makeText(context, "Image file not found", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val filename = "NotifyLog_${System.currentTimeMillis()}.jpg"
-        val resolver = context.contentResolver
-
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/NotifyLog")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        if (uri != null) {
-            resolver.openOutputStream(uri)?.use { out: OutputStream ->
-                FileInputStream(srcFile).use { input ->
-                    input.copyTo(out)
-                }
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-
-            Toast.makeText(context, "Saved to Pictures/NotifyLog!", Toast.LENGTH_SHORT).show()
-        }
-    } catch (e: Exception) {
-        Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_SHORT).show()
     }
 }

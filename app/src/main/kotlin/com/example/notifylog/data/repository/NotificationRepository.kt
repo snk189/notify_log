@@ -8,11 +8,17 @@ import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.data.model.TrackedApp
 import com.example.notifylog.util.AppIconUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 
 class NotificationRepository private constructor(private val context: Context) {
 
     private val dbHelper = AppDbHelper.getInstance(context)
+
+    private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    val changes: SharedFlow<Unit> = _changes.asSharedFlow()
 
     companion object {
         @Volatile
@@ -25,38 +31,91 @@ class NotificationRepository private constructor(private val context: Context) {
         }
     }
 
+    private fun notifyChanged() {
+        _changes.tryEmit(Unit)
+    }
+
     suspend fun saveNotification(item: NotificationItem): Long = withContext(Dispatchers.IO) {
-        dbHelper.insertNotification(item)
+        val id = dbHelper.insertNotification(item)
+        notifyChanged()
+        id
     }
 
     suspend fun markMessageDeleted(packageName: String, title: String): Boolean = withContext(Dispatchers.IO) {
-        dbHelper.markLatestMatchingAsDeleted(packageName, title)
+        val updated = dbHelper.markLatestMatchingAsDeleted(packageName, title)
+        if (updated) notifyChanged()
+        updated
+    }
+
+    suspend fun setBookmarked(id: Long, bookmarked: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val ok = dbHelper.setBookmarked(id, bookmarked)
+        if (ok) notifyChanged()
+        ok
+    }
+
+    suspend fun markSavedToDevice(id: Long): Boolean = withContext(Dispatchers.IO) {
+        val ok = dbHelper.markSavedToDevice(id)
+        if (ok) notifyChanged()
+        ok
+    }
+
+    suspend fun updateMediaAttachment(
+        id: Long,
+        mediaUri: String,
+        mediaType: String?,
+        mediaMimeType: String?,
+        mediaName: String?
+    ): Boolean = withContext(Dispatchers.IO) {
+        val ok = dbHelper.updateMediaAttachment(id, mediaUri, mediaType, mediaMimeType, mediaName)
+        if (ok) notifyChanged()
+        ok
     }
 
     suspend fun getNotifications(
         packageName: String? = null,
         query: String? = null,
-        limit: Int = 100,
+        limit: Int = 250,
         mediaOnly: Boolean = false,
-        deletedOnly: Boolean = false
+        mediaTypeFilter: String? = null,
+        deletedOnly: Boolean = false,
+        bookmarkedOnly: Boolean = false
     ): List<NotificationItem> = withContext(Dispatchers.IO) {
         if (packageName != null) {
-            dbHelper.getNotificationsByPackage(packageName, query, limit, mediaOnly, deletedOnly)
+            dbHelper.getNotificationsByPackage(packageName, query, limit, mediaOnly, mediaTypeFilter, deletedOnly, bookmarkedOnly)
         } else {
-            dbHelper.getAllNotifications(query, limit, mediaOnly, deletedOnly)
+            dbHelper.getAllNotifications(query, limit, mediaOnly, mediaTypeFilter, deletedOnly, bookmarkedOnly)
         }
     }
 
+    suspend fun getSenderNotifications(packageName: String, title: String): List<NotificationItem> =
+        withContext(Dispatchers.IO) {
+            dbHelper.getNotificationsBySender(packageName, title)
+        }
+
+    suspend fun cleanupOlderThanDays(days: Int): Int = withContext(Dispatchers.IO) {
+        if (days <= 0) return@withContext 0
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        val count = dbHelper.deleteOlderThan(cutoff)
+        if (count > 0) notifyChanged()
+        count
+    }
+
     suspend fun deleteNotification(id: Long): Boolean = withContext(Dispatchers.IO) {
-        dbHelper.deleteNotification(id)
+        val ok = dbHelper.deleteNotification(id)
+        if (ok) notifyChanged()
+        ok
     }
 
     suspend fun clearAllNotifications(): Int = withContext(Dispatchers.IO) {
-        dbHelper.deleteAllNotifications()
+        val count = dbHelper.deleteAllNotifications()
+        notifyChanged()
+        count
     }
 
     suspend fun clearNotificationsForPackage(packageName: String): Int = withContext(Dispatchers.IO) {
-        dbHelper.deleteNotificationsForPackage(packageName)
+        val count = dbHelper.deleteNotificationsForPackage(packageName)
+        notifyChanged()
+        count
     }
 
     suspend fun getTotalNotificationCount(): Int = withContext(Dispatchers.IO) {
@@ -72,7 +131,7 @@ class NotificationRepository private constructor(private val context: Context) {
             val isSystem = try {
                 val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
                 (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 false
             }
             val defaultTracked = !isSystem
@@ -118,7 +177,7 @@ class NotificationRepository private constructor(private val context: Context) {
                 val info = pm.getApplicationInfo(pkg, 0)
                 val label = pm.getApplicationLabel(info).toString()
                 dbHelper.setAppTracked(pkg, label, true, false)
-            } catch (e: PackageManager.NameNotFoundException) {
+            } catch (_: PackageManager.NameNotFoundException) {
                 dbHelper.setAppTracked(pkg, defaultName, true, false)
             }
         }

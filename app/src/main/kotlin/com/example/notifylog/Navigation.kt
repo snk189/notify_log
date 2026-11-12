@@ -8,6 +8,12 @@ sealed interface Screen
 data object HomeNavKey : Screen
 
 @Serializable
+data object MediaVaultNavKey : Screen
+
+@Serializable
+data object SettingsNavKey : Screen
+
+@Serializable
 data object AppSelectionNavKey : Screen
 
 @Serializable

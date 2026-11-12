@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.notifylog"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     buildTypes {
@@ -82,4 +82,46 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+}
+
+val desktopApkDir = file(System.getProperty("user.home") + "/Desktop").let {
+    if (it.exists()) it else rootProject.projectDir.parentFile
+}
+
+val debugApkInput = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+val desktopApkFile = File(desktopApkDir, "NotifyLog.apk")
+val rootApkFile = File(rootProject.projectDir, "NotifyLog_new.apk")
+
+tasks.register("copyDebugApkToDesktop") {
+    dependsOn("packageDebug")
+    inputs.file(debugApkInput)
+    outputs.file(desktopApkFile)
+    doLast {
+        val src = inputs.files.singleFile
+        val dst = outputs.files.singleFile
+        if (src.exists()) {
+            src.copyTo(dst, overwrite = true)
+            println("Copied APK to Desktop: ${dst.absolutePath}")
+        }
+    }
+}
+
+tasks.register("copyDebugApkToRoot") {
+    dependsOn("packageDebug")
+    inputs.file(debugApkInput)
+    outputs.file(rootApkFile)
+    doLast {
+        val src = inputs.files.singleFile
+        val dst = outputs.files.singleFile
+        if (src.exists()) {
+            src.copyTo(dst, overwrite = true)
+            println("Copied APK to root: ${dst.absolutePath}")
+        }
+    }
+}
+
+afterEvaluate {
+    tasks.named("assembleDebug").configure {
+        finalizedBy("copyDebugApkToDesktop", "copyDebugApkToRoot")
+    }
 }

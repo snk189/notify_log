@@ -1,8 +1,8 @@
 package com.example.notifylog.ui.components
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,31 +31,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.util.DateUtils
+import com.example.notifylog.util.MediaExtractor
+import com.example.notifylog.util.MediaStorageUtils
 import java.io.File
 
 @Composable
 fun NotificationDetailDialog(
     item: NotificationItem,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenMediaViewer: (NotificationItem) -> Unit = {},
+    onSaveMedia: (NotificationItem) -> Unit = {},
+    onLinkWhatsAppMedia: (NotificationItem) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val imageBitmap = remember(item.mediaUri) {
-        if (!item.mediaUri.isNullOrEmpty()) {
-            val file = File(item.mediaUri)
-            if (file.exists()) {
-                try {
-                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                } catch (e: Exception) {
-                    null
-                }
-            } else null
-        } else null
+    val hasMediaFile = remember(item.mediaUri) {
+        !item.mediaUri.isNullOrBlank() && File(item.mediaUri).exists()
+    }
+    val isRisky = remember(item.mediaName, item.text) {
+        MediaExtractor.isRiskyDocument(item.mediaName, item.text)
     }
 
     AlertDialog(
@@ -100,7 +100,7 @@ fun NotificationDetailDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "Title",
+                    text = "Sender / Title",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -135,43 +135,81 @@ fun NotificationDetailDialog(
                     )
                 }
 
-                if (imageBitmap != null) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = "Captured Media Preview",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                if (!item.mediaType.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    MediaTypeBadge(
+                        mediaType = item.mediaType,
+                        isSaved = item.isSavedToDevice,
+                        isRisky = isRisky
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Image(
-                            bitmap = imageBitmap,
-                            contentDescription = "Notification Media Preview",
-                            modifier = Modifier.fillMaxWidth(),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
+                }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            item.mediaUri?.let { saveImageToGallery(context, it) }
-                        },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save to Gallery")
+                if (hasMediaFile && item.mediaUri != null) {
+                    val path = item.mediaUri
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    when {
+                        isPlayableAudioFile(path) -> {
+                            InlineAudioPlayerBar(
+                                filePath = path,
+                                title = item.mediaName ?: "Audio",
+                                meta = item.mediaMeta
+                            )
+                        }
+                        isPdfFile(path) || (item.mediaType == "document" && !isVisualImageFile(path)) -> {
+                            DocumentOrPendingMediaCard(
+                                item = item,
+                                onFindLocalWhatsApp = { onLinkWhatsAppMedia(item) },
+                                onOpenPreview = { onOpenMediaViewer(item) },
+                                onSave = { onSaveMedia(item) }
+                            )
+                        }
+                        else -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(220.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .clickable { onOpenMediaViewer(item) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AnimatedOrStaticImagePreview(
+                                    filePath = path,
+                                    isSticker = item.mediaType == "sticker",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().height(220.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { MediaStorageUtils.shareFile(context, path, item.mediaMimeType, item.title) }
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Share")
+                                }
+                                FilledTonalButton(onClick = { onSaveMedia(item) }) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (item.isSavedToDevice) "Saved" else "Save")
+                                }
+                            }
+                        }
                     }
+                } else if (!item.mediaType.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    DocumentOrPendingMediaCard(
+                        item = item,
+                        onFindLocalWhatsApp = { onLinkWhatsAppMedia(item) },
+                        onOpenPreview = { onOpenMediaViewer(item) },
+                        onSave = { onSaveMedia(item) }
+                    )
                 }
             }
         },

@@ -10,5 +10,5 @@ data class AppDetailUiState(
     val searchQuery: String = "",
     val selectedNotification: NotificationItem? = null,
     val showClearDialog: Boolean = false,
-    val previewImageUri: String? = null
+    val previewMediaItem: NotificationItem? = null
 )

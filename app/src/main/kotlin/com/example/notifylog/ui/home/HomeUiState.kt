@@ -7,14 +7,20 @@ data class HomeUiState(
     val isLoading: Boolean = true,
     val notifications: List<NotificationItem> = emptyList(),
     val totalCount: Int = 0,
+    val mediaCount: Int = 0,
+    val deletedCount: Int = 0,
     val searchQuery: String = "",
     val isNotificationAccessGranted: Boolean = false,
-    val isBatteryOptimizationIgnored: Boolean = true,
+    val isBackgroundUsageReady: Boolean = true,
+    val isBackgroundRestricted: Boolean = false,
+    val isAutoSaveEnabled: Boolean = false,
     val selectedNotification: NotificationItem? = null,
     val showClearAllDialog: Boolean = false,
     val filterApps: List<TrackedApp> = emptyList(),
     val selectedAppFilter: String? = null,
     val mediaOnlyFilter: Boolean = false,
+    val mediaTypeFilter: String? = null, // null | "photo" | "sticker" | "video" | "audio" | "document"
     val deletedOnlyFilter: Boolean = false,
-    val previewImageUri: String? = null
+    val bookmarkedOnlyFilter: Boolean = false,
+    val previewMediaItem: NotificationItem? = null
 )

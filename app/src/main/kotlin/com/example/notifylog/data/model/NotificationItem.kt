@@ -16,6 +16,11 @@ data class NotificationItem(
     val groupTitle: String? = null,
     val notificationKey: String? = null,
     val mediaUri: String? = null,
-    val mediaType: String? = null,
-    val isDeletedMessage: Boolean = false
+    val mediaType: String? = null,       // photo, sticker, gif, video, audio, document, thumbnail
+    val mediaMimeType: String? = null,
+    val mediaName: String? = null,
+    val mediaMeta: String? = null,       // e.g. "0:15", "3 pages • 420 KB"
+    val isDeletedMessage: Boolean = false,
+    val isBookmarked: Boolean = false,
+    val isSavedToDevice: Boolean = false
 )

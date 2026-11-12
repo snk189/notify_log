@@ -1,8 +1,5 @@
 package com.example.notifylog.ui.detail
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,22 +31,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.notifylog.ui.components.AppIconBadge
 import com.example.notifylog.ui.components.ClearAllConfirmDialog
+import com.example.notifylog.ui.components.FullscreenMediaViewerDialog
 import com.example.notifylog.ui.components.NotificationCard
 import com.example.notifylog.ui.components.NotificationDetailDialog
-import com.example.notifylog.ui.components.saveImageToGallery
-import java.io.File
+import com.example.notifylog.util.MediaStorageUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +88,6 @@ fun AppDetailScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Search Bar
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = { viewModel.onSearchQueryChanged(it) },
@@ -116,10 +104,9 @@ fun AppDetailScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(14.dp)
             )
 
-            // Notifications List
             if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -143,7 +130,10 @@ fun AppDetailScreen(
                             item = item,
                             onClick = { viewModel.selectNotification(item) },
                             onDelete = { viewModel.deleteNotification(item.id) },
-                            onImageClick = { uri -> viewModel.setPreviewImage(uri) }
+                            onToggleBookmark = { viewModel.toggleBookmark(item) },
+                            onMediaClick = { clicked -> viewModel.setPreviewMediaItem(clicked) },
+                            onSaveMedia = { saveItem -> viewModel.saveMedia(saveItem) },
+                            onLinkWhatsAppMedia = { waItem -> viewModel.linkWhatsAppMedia(waItem) }
                         )
                     }
                 }
@@ -154,64 +144,32 @@ fun AppDetailScreen(
     uiState.selectedNotification?.let { item ->
         NotificationDetailDialog(
             item = item,
-            onDismiss = { viewModel.selectNotification(null) }
+            onDismiss = { viewModel.selectNotification(null) },
+            onOpenMediaViewer = { media ->
+                viewModel.selectNotification(null)
+                viewModel.setPreviewMediaItem(media)
+            },
+            onSaveMedia = { viewModel.saveMedia(it) },
+            onLinkWhatsAppMedia = { viewModel.linkWhatsAppMedia(it) }
         )
     }
 
-    uiState.previewImageUri?.let { imageUri ->
-        Dialog(
-            onDismissRequest = { viewModel.setPreviewImage(null) },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            val bitmap = remember(imageUri) {
-                val file = File(imageUri)
-                if (file.exists()) {
-                    try {
-                        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                    } catch (e: Exception) {
-                        null
-                    }
-                } else null
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
-            ) {
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = "Full Preview",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit
+    uiState.previewMediaItem?.let { mediaItem ->
+        FullscreenMediaViewerDialog(
+            item = mediaItem,
+            onDismiss = { viewModel.setPreviewMediaItem(null) },
+            onSave = { viewModel.saveMedia(mediaItem) },
+            onShare = {
+                mediaItem.mediaUri?.let { path ->
+                    MediaStorageUtils.shareFile(
+                        context = context,
+                        filePath = path,
+                        mimeType = mediaItem.mediaMimeType,
+                        title = mediaItem.mediaName ?: "Share Media"
                     )
                 }
-
-                IconButton(
-                    onClick = { viewModel.setPreviewImage(null) },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(16.dp)
-                ) {
-                    Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-                }
-
-                FloatingActionButton(
-                    onClick = { saveImageToGallery(context, imageUri) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(24.dp),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Row(modifier = Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save File")
-                    }
-                }
             }
-        }
+        )
     }
 
     if (uiState.showClearDialog) {

@@ -12,7 +12,7 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
 
     companion object {
         const val DATABASE_NAME = "notifylog.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         const val TABLE_NOTIFICATIONS = "notifications"
         const val COL_ID = "id"
@@ -28,7 +28,12 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         const val COL_NOTIFICATION_KEY = "notification_key"
         const val COL_MEDIA_URI = "media_uri"
         const val COL_MEDIA_TYPE = "media_type"
+        const val COL_MEDIA_MIME = "media_mime_type"
+        const val COL_MEDIA_NAME = "media_name"
+        const val COL_MEDIA_META = "media_meta"
         const val COL_IS_DELETED = "is_deleted_message"
+        const val COL_IS_BOOKMARKED = "is_bookmarked"
+        const val COL_IS_SAVED = "is_saved_to_device"
 
         const val TABLE_TRACKED_APPS = "tracked_apps"
         const val COL_APP_PACKAGE = "package_name"
@@ -63,7 +68,12 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
                 $COL_NOTIFICATION_KEY TEXT,
                 $COL_MEDIA_URI TEXT,
                 $COL_MEDIA_TYPE TEXT,
-                $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0
+                $COL_MEDIA_MIME TEXT,
+                $COL_MEDIA_NAME TEXT,
+                $COL_MEDIA_META TEXT,
+                $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0,
+                $COL_IS_BOOKMARKED INTEGER NOT NULL DEFAULT 0,
+                $COL_IS_SAVED INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -84,20 +94,25 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
+        val addCol = { sql: String ->
             try {
-                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_URI TEXT")
-                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_TYPE TEXT")
-            } catch (e: Exception) {
-                // Ignore if exists
+                db.execSQL(sql)
+            } catch (_: Exception) {
             }
         }
+        if (oldVersion < 2) {
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_URI TEXT")
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_TYPE TEXT")
+        }
         if (oldVersion < 3) {
-            try {
-                db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0")
-            } catch (e: Exception) {
-                // Ignore if exists
-            }
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_IS_DELETED INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 4) {
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_MIME TEXT")
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_NAME TEXT")
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_MEDIA_META TEXT")
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_IS_BOOKMARKED INTEGER NOT NULL DEFAULT 0")
+            addCol("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN $COL_IS_SAVED INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -116,7 +131,12 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             put(COL_NOTIFICATION_KEY, item.notificationKey)
             put(COL_MEDIA_URI, item.mediaUri)
             put(COL_MEDIA_TYPE, item.mediaType)
+            put(COL_MEDIA_MIME, item.mediaMimeType)
+            put(COL_MEDIA_NAME, item.mediaName)
+            put(COL_MEDIA_META, item.mediaMeta)
             put(COL_IS_DELETED, if (item.isDeletedMessage) 1 else 0)
+            put(COL_IS_BOOKMARKED, if (item.isBookmarked) 1 else 0)
+            put(COL_IS_SAVED, if (item.isSavedToDevice) 1 else 0)
         }
         return db.insert(TABLE_NOTIFICATIONS, null, values)
     }
@@ -144,11 +164,42 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         return updated
     }
 
+    fun setBookmarked(id: Long, bookmarked: Boolean): Boolean {
+        val db = writableDatabase
+        val cv = ContentValues().apply { put(COL_IS_BOOKMARKED, if (bookmarked) 1 else 0) }
+        return db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun markSavedToDevice(id: Long): Boolean {
+        val db = writableDatabase
+        val cv = ContentValues().apply { put(COL_IS_SAVED, 1) }
+        return db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0
+    }
+
+    fun updateMediaAttachment(
+        id: Long,
+        mediaUri: String,
+        mediaType: String?,
+        mediaMimeType: String?,
+        mediaName: String?
+    ): Boolean {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put(COL_MEDIA_URI, mediaUri)
+            if (mediaType != null) put(COL_MEDIA_TYPE, mediaType)
+            if (mediaMimeType != null) put(COL_MEDIA_MIME, mediaMimeType)
+            if (mediaName != null) put(COL_MEDIA_NAME, mediaName)
+        }
+        return db.update(TABLE_NOTIFICATIONS, cv, "$COL_ID = ?", arrayOf(id.toString())) > 0
+    }
+
     fun getAllNotifications(
         query: String? = null,
-        limit: Int = 100,
+        limit: Int = 250,
         mediaOnly: Boolean = false,
-        deletedOnly: Boolean = false
+        mediaTypeFilter: String? = null,
+        deletedOnly: Boolean = false,
+        bookmarkedOnly: Boolean = false
     ): List<NotificationItem> {
         val db = readableDatabase
         val result = mutableListOf<NotificationItem>()
@@ -156,19 +207,29 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         val args = mutableListOf<String>()
 
         if (!query.isNullOrBlank()) {
-            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_APP_NAME LIKE ?)")
+            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_APP_NAME LIKE ? OR $COL_MEDIA_NAME LIKE ?)")
             val pattern = "%$query%"
+            args.add(pattern)
             args.add(pattern)
             args.add(pattern)
             args.add(pattern)
         }
 
         if (mediaOnly) {
-            conditions.add("$COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != ''")
+            conditions.add("(($COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != '') OR ($COL_MEDIA_TYPE IS NOT NULL AND $COL_MEDIA_TYPE != ''))")
+        }
+
+        if (!mediaTypeFilter.isNullOrBlank()) {
+            conditions.add("$COL_MEDIA_TYPE = ?")
+            args.add(mediaTypeFilter)
         }
 
         if (deletedOnly) {
             conditions.add("$COL_IS_DELETED = 1")
+        }
+
+        if (bookmarkedOnly) {
+            conditions.add("$COL_IS_BOOKMARKED = 1")
         }
 
         val selection = if (conditions.isNotEmpty()) conditions.joinToString(" AND ") else null
@@ -194,9 +255,11 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     fun getNotificationsByPackage(
         packageName: String,
         query: String? = null,
-        limit: Int = 100,
+        limit: Int = 250,
         mediaOnly: Boolean = false,
-        deletedOnly: Boolean = false
+        mediaTypeFilter: String? = null,
+        deletedOnly: Boolean = false,
+        bookmarkedOnly: Boolean = false
     ): List<NotificationItem> {
         val db = readableDatabase
         val result = mutableListOf<NotificationItem>()
@@ -207,18 +270,28 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         args.add(packageName)
 
         if (!query.isNullOrBlank()) {
-            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ?)")
+            conditions.add("($COL_TITLE LIKE ? OR $COL_TEXT LIKE ? OR $COL_MEDIA_NAME LIKE ?)")
             val pattern = "%$query%"
+            args.add(pattern)
             args.add(pattern)
             args.add(pattern)
         }
 
         if (mediaOnly) {
-            conditions.add("$COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != ''")
+            conditions.add("(($COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != '') OR ($COL_MEDIA_TYPE IS NOT NULL AND $COL_MEDIA_TYPE != ''))")
+        }
+
+        if (!mediaTypeFilter.isNullOrBlank()) {
+            conditions.add("$COL_MEDIA_TYPE = ?")
+            args.add(mediaTypeFilter)
         }
 
         if (deletedOnly) {
             conditions.add("$COL_IS_DELETED = 1")
+        }
+
+        if (bookmarkedOnly) {
+            conditions.add("$COL_IS_BOOKMARKED = 1")
         }
 
         val selection = conditions.joinToString(" AND ")
@@ -239,6 +312,35 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             }
         }
         return result
+    }
+
+    fun getNotificationsBySender(packageName: String, title: String, limit: Int = 200): List<NotificationItem> {
+        val db = readableDatabase
+        val result = mutableListOf<NotificationItem>()
+        db.query(
+            TABLE_NOTIFICATIONS,
+            null,
+            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ?",
+            arrayOf(packageName, title),
+            null,
+            null,
+            "$COL_TIMESTAMP DESC",
+            limit.toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(cursorToNotification(cursor))
+            }
+        }
+        return result
+    }
+
+    fun deleteOlderThan(cutoffTimestamp: Long): Int {
+        val db = writableDatabase
+        return db.delete(
+            TABLE_NOTIFICATIONS,
+            "$COL_TIMESTAMP < ? AND $COL_IS_BOOKMARKED = 0",
+            arrayOf(cutoffTimestamp.toString())
+        )
     }
 
     fun deleteNotification(id: Long): Boolean {
@@ -303,29 +405,6 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         db.update(TABLE_TRACKED_APPS, values, null, null)
     }
 
-    fun getAllTrackedApps(): List<TrackedApp> {
-        val db = readableDatabase
-        val list = mutableListOf<TrackedApp>()
-        db.query(
-            TABLE_TRACKED_APPS,
-            null,
-            null,
-            null,
-            null,
-            null,
-            "$COL_APP_NAME_TRACKED ASC"
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val pkg = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_PACKAGE))
-                val name = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_NAME_TRACKED))
-                val tracked = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_TRACKED)) == 1
-                val sys = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_SYSTEM_APP)) == 1
-                list.add(TrackedApp(packageName = pkg, appName = name, isTracked = tracked, isSystemApp = sys))
-            }
-        }
-        return list
-    }
-
     fun getTrackedAppsWithCounts(): List<TrackedApp> {
         val db = readableDatabase
         val list = mutableListOf<TrackedApp>()
@@ -362,13 +441,15 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
     }
 
     private fun cursorToNotification(cursor: Cursor): NotificationItem {
-        val mediaUriIndex = cursor.getColumnIndex(COL_MEDIA_URI)
-        val mediaTypeIndex = cursor.getColumnIndex(COL_MEDIA_TYPE)
-        val isDeletedIndex = cursor.getColumnIndex(COL_IS_DELETED)
+        fun optStr(col: String): String? {
+            val idx = cursor.getColumnIndex(col)
+            return if (idx != -1 && !cursor.isNull(idx)) cursor.getString(idx) else null
+        }
 
-        val mediaUri = if (mediaUriIndex != -1 && !cursor.isNull(mediaUriIndex)) cursor.getString(mediaUriIndex) else null
-        val mediaType = if (mediaTypeIndex != -1 && !cursor.isNull(mediaTypeIndex)) cursor.getString(mediaTypeIndex) else null
-        val isDeleted = if (isDeletedIndex != -1) cursor.getInt(isDeletedIndex) == 1 else false
+        fun optBool(col: String): Boolean {
+            val idx = cursor.getColumnIndex(col)
+            return idx != -1 && cursor.getInt(idx) == 1
+        }
 
         return NotificationItem(
             id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_ID)),
@@ -376,15 +457,20 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             appName = cursor.getString(cursor.getColumnIndexOrThrow(COL_APP_NAME)),
             title = cursor.getString(cursor.getColumnIndexOrThrow(COL_TITLE)),
             text = cursor.getString(cursor.getColumnIndexOrThrow(COL_TEXT)),
-            subText = cursor.getString(cursor.getColumnIndexOrThrow(COL_SUB_TEXT)),
+            subText = optStr(COL_SUB_TEXT),
             timestamp = cursor.getLong(cursor.getColumnIndexOrThrow(COL_TIMESTAMP)),
             postTime = cursor.getLong(cursor.getColumnIndexOrThrow(COL_POST_TIME)),
-            isGroup = cursor.getInt(cursor.getColumnIndexOrThrow(COL_IS_GROUP)) == 1,
-            groupTitle = cursor.getString(cursor.getColumnIndexOrThrow(COL_GROUP_TITLE)),
-            notificationKey = cursor.getString(cursor.getColumnIndexOrThrow(COL_NOTIFICATION_KEY)),
-            mediaUri = mediaUri,
-            mediaType = mediaType,
-            isDeletedMessage = isDeleted
+            isGroup = optBool(COL_IS_GROUP),
+            groupTitle = optStr(COL_GROUP_TITLE),
+            notificationKey = optStr(COL_NOTIFICATION_KEY),
+            mediaUri = optStr(COL_MEDIA_URI),
+            mediaType = optStr(COL_MEDIA_TYPE),
+            mediaMimeType = optStr(COL_MEDIA_MIME),
+            mediaName = optStr(COL_MEDIA_NAME),
+            mediaMeta = optStr(COL_MEDIA_META),
+            isDeletedMessage = optBool(COL_IS_DELETED),
+            isBookmarked = optBool(COL_IS_BOOKMARKED),
+            isSavedToDevice = optBool(COL_IS_SAVED)
         )
     }
 }
