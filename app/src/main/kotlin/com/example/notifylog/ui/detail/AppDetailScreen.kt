@@ -40,6 +40,7 @@ import com.example.notifylog.ui.components.ClearAllConfirmDialog
 import com.example.notifylog.ui.components.FullscreenMediaViewerDialog
 import com.example.notifylog.ui.components.NotificationCard
 import com.example.notifylog.ui.components.NotificationDetailDialog
+import com.example.notifylog.util.BiometricAuthUtils
 import com.example.notifylog.util.MediaStorageUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,7 +130,15 @@ fun AppDetailScreen(
                         NotificationCard(
                             item = item,
                             onClick = { viewModel.selectNotification(item) },
-                            onDelete = { viewModel.deleteNotification(item.id) },
+                            onDelete = {
+                                BiometricAuthUtils.authenticateForDeletion(
+                                    context = context,
+                                    title = "Delete Notification",
+                                    subtitle = "Verify fingerprint to delete log from ${item.title}"
+                                ) {
+                                    viewModel.deleteNotification(item.id)
+                                }
+                            },
                             onToggleBookmark = { viewModel.toggleBookmark(item) },
                             onMediaClick = { clicked -> viewModel.setPreviewMediaItem(clicked) },
                             onSaveMedia = { saveItem -> viewModel.saveMedia(saveItem) },
@@ -175,7 +184,15 @@ fun AppDetailScreen(
     if (uiState.showClearDialog) {
         ClearAllConfirmDialog(
             appName = uiState.appName,
-            onConfirm = { viewModel.clearAppNotifications() },
+            onConfirm = {
+                BiometricAuthUtils.authenticateForDeletion(
+                    context = context,
+                    title = "Clear ${uiState.appName} Logs",
+                    subtitle = "Verify fingerprint to delete all logs for ${uiState.appName}"
+                ) {
+                    viewModel.clearAppNotifications()
+                }
+            },
             onDismiss = { viewModel.showClearDialog(false) }
         )
     }

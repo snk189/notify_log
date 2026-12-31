@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 14,
-        "versionName": "2.3",
+        "versionCode": 15,
+        "versionName": "2.4",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Removed uninstalled apps from Tracked Apps while keeping their notification history, and added AES-256-GCM encrypted backup/auto-restore in Documents/NotifyLog."
+        "changeLog": "2-row filter strip, TopAppBar overlap fix, auto-dismissing cleanup popup, Open Link button on cards, fingerprint auth on all deletions, 24h backup recovery retention, and improved general Reply detection."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 14,
-                "versionName": "2.3"
+                "versionCode": 15,
+                "versionName": "2.4"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))

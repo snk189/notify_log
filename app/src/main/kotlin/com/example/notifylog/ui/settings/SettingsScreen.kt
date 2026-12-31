@@ -790,15 +790,21 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            scope.launch {
-                                val deleted = repository.removeDuplicates()
-                                val msg = if (deleted > 0) {
-                                    "Deleted $deleted duplicate notification${if (deleted == 1) "" else "s"}"
-                                } else {
-                                    "No duplicate notifications found"
+                            com.example.notifylog.util.BiometricAuthUtils.authenticateForDeletion(
+                                context = context,
+                                title = "Remove Duplicate Logs",
+                                subtitle = "Verify fingerprint to delete duplicates"
+                            ) {
+                                scope.launch {
+                                    val deleted = repository.removeDuplicates()
+                                    val msg = if (deleted > 0) {
+                                        "Deleted $deleted duplicate notification${if (deleted == 1) "" else "s"}"
+                                    } else {
+                                        "No duplicate notifications found"
+                                    }
+                                    duplicateCleanupSummary = msg
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                 }
-                                duplicateCleanupSummary = msg
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
                         }
                 ) {

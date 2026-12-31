@@ -24,11 +24,17 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+data class RecoveryEntry(
+    val item: NotificationItem,
+    val deletedAtMs: Long
+)
+
 data class BackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long,
     val notifications: List<NotificationItem>,
-    val trackedApps: List<TrackedApp>
+    val trackedApps: List<TrackedApp>,
+    val recoveryItems: List<RecoveryEntry> = emptyList()
 )
 
 object EncryptedBackupManager {
@@ -41,6 +47,7 @@ object EncryptedBackupManager {
     private const val GCM_TAG_BITS = 128
     private const val PBKDF2_ITERATIONS = 65_536
     private const val DEFAULT_APP_SECRET = "NotifyLog#LocalVault#AES256GCM#2026"
+    const val RECOVERY_RETENTION_MS = 24L * 60L * 60L * 1000L // 24 hours recovery window
 
     private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {
         val effectiveSecret = passphrase.ifBlank { DEFAULT_APP_SECRET }
@@ -107,37 +114,73 @@ object EncryptedBackupManager {
 
             val notifsArray = JSONArray()
             for (item in payload.notifications) {
-                notifsArray.put(JSONObject().apply {
-                    put("packageName", item.packageName)
-                    put("appName", item.appName)
-                    put("title", item.title)
-                    put("text", item.text)
-                    put("subText", item.subText ?: JSONObject.NULL)
-                    put("timestamp", item.timestamp)
-                    put("postTime", item.postTime)
-                    put("isGroup", item.isGroup)
-                    put("groupTitle", item.groupTitle ?: JSONObject.NULL)
-                    put("notificationKey", item.notificationKey ?: JSONObject.NULL)
-                    put("mediaUri", item.mediaUri ?: JSONObject.NULL)
-                    put("mediaType", item.mediaType ?: JSONObject.NULL)
-                    put("mediaMimeType", item.mediaMimeType ?: JSONObject.NULL)
-                    put("mediaName", item.mediaName ?: JSONObject.NULL)
-                    put("mediaMeta", item.mediaMeta ?: JSONObject.NULL)
-                    put("isDeletedMessage", item.isDeletedMessage)
-                    put("isBookmarked", item.isBookmarked)
-                    put("isSavedToDevice", item.isSavedToDevice)
-                })
+                notifsArray.put(notificationToJson(item))
             }
             put("notifications", notifsArray)
+
+            val recoveryArray = JSONArray()
+            for (rec in payload.recoveryItems) {
+                recoveryArray.put(JSONObject().apply {
+                    put("deletedAtMs", rec.deletedAtMs)
+                    put("item", notificationToJson(rec.item))
+                })
+            }
+            put("recoveryItems", recoveryArray)
         }
         return root.toString()
     }
 
-    private fun deserializePayload(jsonStr: String): BackupPayload {
-        val root = JSONObject(jsonStr)
+    private fun notificationToJson(item: NotificationItem): JSONObject = JSONObject().apply {
+        put("packageName", item.packageName)
+        put("appName", item.appName)
+        put("title", item.title)
+        put("text", item.text)
+        put("subText", item.subText ?: JSONObject.NULL)
+        put("timestamp", item.timestamp)
+        put("postTime", item.postTime)
+        put("isGroup", item.isGroup)
+        put("groupTitle", item.groupTitle ?: JSONObject.NULL)
+        put("notificationKey", item.notificationKey ?: JSONObject.NULL)
+        put("mediaUri", item.mediaUri ?: JSONObject.NULL)
+        put("mediaType", item.mediaType ?: JSONObject.NULL)
+        put("mediaMimeType", item.mediaMimeType ?: JSONObject.NULL)
+        put("mediaName", item.mediaName ?: JSONObject.NULL)
+        put("mediaMeta", item.mediaMeta ?: JSONObject.NULL)
+        put("isDeletedMessage", item.isDeletedMessage)
+        put("isBookmarked", item.isBookmarked)
+        put("isSavedToDevice", item.isSavedToDevice)
+    }
+
+    private fun jsonToNotification(obj: JSONObject): NotificationItem {
         fun JSONObject.optNullableString(key: String): String? {
             return if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
         }
+        val ts = obj.optLong("timestamp", System.currentTimeMillis())
+        return NotificationItem(
+            id = 0L,
+            packageName = obj.getString("packageName"),
+            appName = obj.optString("appName", ""),
+            title = obj.optString("title", ""),
+            text = obj.optString("text", ""),
+            subText = obj.optNullableString("subText"),
+            timestamp = ts,
+            postTime = obj.optLong("postTime", ts),
+            isGroup = obj.optBoolean("isGroup", false),
+            groupTitle = obj.optNullableString("groupTitle"),
+            notificationKey = obj.optNullableString("notificationKey"),
+            mediaUri = obj.optNullableString("mediaUri"),
+            mediaType = obj.optNullableString("mediaType"),
+            mediaMimeType = obj.optNullableString("mediaMimeType"),
+            mediaName = obj.optNullableString("mediaName"),
+            mediaMeta = obj.optNullableString("mediaMeta"),
+            isDeletedMessage = obj.optBoolean("isDeletedMessage", false),
+            isBookmarked = obj.optBoolean("isBookmarked", false),
+            isSavedToDevice = obj.optBoolean("isSavedToDevice", false)
+        )
+    }
+
+    private fun deserializePayload(jsonStr: String): BackupPayload {
+        val root = JSONObject(jsonStr)
 
         val appsList = mutableListOf<TrackedApp>()
         val appsArray = root.optJSONArray("trackedApps")
@@ -159,31 +202,18 @@ object EncryptedBackupManager {
         val notifsArray = root.optJSONArray("notifications")
         if (notifsArray != null) {
             for (i in 0 until notifsArray.length()) {
-                val obj = notifsArray.getJSONObject(i)
-                val ts = obj.optLong("timestamp", System.currentTimeMillis())
-                notifsList.add(
-                    NotificationItem(
-                        id = 0L,
-                        packageName = obj.getString("packageName"),
-                        appName = obj.optString("appName", ""),
-                        title = obj.optString("title", ""),
-                        text = obj.optString("text", ""),
-                        subText = obj.optNullableString("subText"),
-                        timestamp = ts,
-                        postTime = obj.optLong("postTime", ts),
-                        isGroup = obj.optBoolean("isGroup", false),
-                        groupTitle = obj.optNullableString("groupTitle"),
-                        notificationKey = obj.optNullableString("notificationKey"),
-                        mediaUri = obj.optNullableString("mediaUri"),
-                        mediaType = obj.optNullableString("mediaType"),
-                        mediaMimeType = obj.optNullableString("mediaMimeType"),
-                        mediaName = obj.optNullableString("mediaName"),
-                        mediaMeta = obj.optNullableString("mediaMeta"),
-                        isDeletedMessage = obj.optBoolean("isDeletedMessage", false),
-                        isBookmarked = obj.optBoolean("isBookmarked", false),
-                        isSavedToDevice = obj.optBoolean("isSavedToDevice", false)
-                    )
-                )
+                notifsList.add(jsonToNotification(notifsArray.getJSONObject(i)))
+            }
+        }
+
+        val recoveryList = mutableListOf<RecoveryEntry>()
+        val recoveryArray = root.optJSONArray("recoveryItems")
+        if (recoveryArray != null) {
+            for (i in 0 until recoveryArray.length()) {
+                val obj = recoveryArray.getJSONObject(i)
+                val deletedAtMs = obj.optLong("deletedAtMs", 0L)
+                val itemObj = obj.optJSONObject("item") ?: continue
+                recoveryList.add(RecoveryEntry(jsonToNotification(itemObj), deletedAtMs))
             }
         }
 
@@ -191,8 +221,44 @@ object EncryptedBackupManager {
             version = root.optInt("version", 1),
             exportedAt = root.optLong("exportedAt", 0L),
             notifications = notifsList,
-            trackedApps = appsList
+            trackedApps = appsList,
+            recoveryItems = recoveryList
         )
+    }
+
+    private fun itemKey(item: NotificationItem): String =
+        "${item.packageName}|${item.title}|${item.text}|${item.timestamp}"
+
+    /**
+     * Preserves notifications deleted from the active DB in a 24-hour recovery queue,
+     * and automatically purges deleted items older than 24 hours.
+     */
+    fun buildRecoveryQueue(
+        previousPayload: BackupPayload?,
+        currentActive: List<NotificationItem>,
+        nowMs: Long
+    ): List<RecoveryEntry> {
+        if (previousPayload == null) return emptyList()
+        val activeKeys = currentActive.map { itemKey(it) }.toHashSet()
+        val result = LinkedHashMap<String, RecoveryEntry>()
+
+        // 1. Retain still-valid (< 24h) recovery entries not re-added to active DB
+        for (entry in previousPayload.recoveryItems) {
+            val k = itemKey(entry.item)
+            if (!activeKeys.contains(k) && (nowMs - entry.deletedAtMs) < RECOVERY_RETENTION_MS) {
+                result[k] = entry
+            }
+        }
+
+        // 2. Any item from previous active backup missing from currentActive was deleted -> keep for 24h
+        for (oldItem in previousPayload.notifications) {
+            val k = itemKey(oldItem)
+            if (!activeKeys.contains(k) && !result.containsKey(k)) {
+                result[k] = RecoveryEntry(item = oldItem, deletedAtMs = nowMs)
+            }
+        }
+
+        return result.values.toList()
     }
 
     fun getPrimaryBackupFile(): File {
@@ -220,16 +286,30 @@ object EncryptedBackupManager {
 
             val notifications = repo.getAllNotificationsForBackup()
             val trackedApps = repo.getTrackedAppsWithNotificationCounts()
+            val nowMs = System.currentTimeMillis()
+            val primaryFile = getPrimaryBackupFile()
+            val previousPayload = if (primaryFile.exists() && primaryFile.canRead()) {
+                try {
+                    val prevPlain = decryptBytes(primaryFile.readBytes(), passphrase)
+                    deserializePayload(prevPlain.toString(Charsets.UTF_8))
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            val recoveryQueue = buildRecoveryQueue(previousPayload, notifications, nowMs)
+
             val payload = BackupPayload(
-                version = 1,
-                exportedAt = System.currentTimeMillis(),
+                version = 2,
+                exportedAt = nowMs,
                 notifications = notifications,
-                trackedApps = trackedApps
+                trackedApps = trackedApps,
+                recoveryItems = recoveryQueue
             )
             val plainBytes = serializePayload(payload).toByteArray(Charsets.UTF_8)
             val encrypted = encryptBytes(plainBytes, passphrase)
 
-            val primaryFile = getPrimaryBackupFile()
             var savedPrimary = false
             try {
                 primaryFile.parentFile?.mkdirs()
@@ -331,7 +411,8 @@ object EncryptedBackupManager {
             val payload = deserializePayload(plainBytes.toString(Charsets.UTF_8))
 
             val repo = NotificationRepository.getInstance(context)
-            val inserted = repo.importBackup(payload.notifications, payload.trackedApps)
+            val combinedToRestore = payload.notifications + payload.recoveryItems.map { it.item }
+            val inserted = repo.importBackup(combinedToRestore, payload.trackedApps)
             BackupResult(
                 success = true,
                 count = inserted,

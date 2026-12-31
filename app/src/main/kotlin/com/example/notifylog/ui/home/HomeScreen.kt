@@ -60,6 +60,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,9 +82,11 @@ import com.example.notifylog.ui.components.FullscreenMediaViewerDialog
 import com.example.notifylog.ui.components.NotificationCard
 import com.example.notifylog.ui.components.NotificationDetailDialog
 import com.example.notifylog.ui.components.PermissionBanner
+import com.example.notifylog.util.BiometricAuthUtils
 import com.example.notifylog.util.MediaStorageUtils
 import com.example.notifylog.util.MessageKind
 import com.example.notifylog.util.PermissionUtils
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +99,13 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var showMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.duplicateCleanupResult) {
+        if (uiState.duplicateCleanupResult != null) {
+            delay(4000)
+            viewModel.dismissDuplicateCleanupResult()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -128,7 +138,7 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${uiState.totalCount} logs • ${uiState.mediaCount} media • ${uiState.deletedCount} del",
+                            text = "${uiState.totalCount} • ${uiState.mediaCount} media • ${uiState.deletedCount} del",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -141,9 +151,11 @@ fun HomeScreen(
                         onClick = { viewModel.toggleAutoSave() },
                         label = {
                             Text(
-                                text = if (uiState.isAutoSaveEnabled) "Auto-Save" else "Manual",
+                                text = if (uiState.isAutoSaveEnabled) "Auto" else "Manual",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         },
                         leadingIcon = {
@@ -185,8 +197,14 @@ fun HomeScreen(
                                     text = { Text("Remove Duplicates") },
                                     leadingIcon = { Icon(Icons.Default.CleaningServices, contentDescription = null) },
                                     onClick = {
-                                        viewModel.removeDuplicates()
                                         showMenu = false
+                                        BiometricAuthUtils.authenticateForDeletion(
+                                            context = context,
+                                            title = "Remove Duplicate Logs",
+                                            subtitle = "Verify fingerprint to delete duplicates"
+                                        ) {
+                                            viewModel.removeDuplicates()
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -326,7 +344,7 @@ fun HomeScreen(
                 )
             )
 
-            // Rich Filter Strip
+            // Row 1: Media Type Filters
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -387,7 +405,16 @@ fun HomeScreen(
                     },
                     label = { Text("Docs") }
                 )
+            }
 
+            // Row 2: Message Kind, Date Range, Links & Status Filters
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
                     selected = uiState.dateRangeStartMs != null,
                     onClick = { viewModel.showDateFilterDialog(true) },
@@ -550,7 +577,15 @@ fun HomeScreen(
                         NotificationCard(
                             item = item,
                             onClick = { viewModel.selectNotification(item) },
-                            onDelete = { viewModel.deleteNotification(item.id) },
+                            onDelete = {
+                                BiometricAuthUtils.authenticateForDeletion(
+                                    context = context,
+                                    title = "Delete Notification",
+                                    subtitle = "Verify fingerprint to delete log from ${item.title}"
+                                ) {
+                                    viewModel.deleteNotification(item.id)
+                                }
+                            },
                             onToggleBookmark = { viewModel.toggleBookmark(item) },
                             onMediaClick = { clicked -> viewModel.setPreviewMediaItem(clicked) },
                             onSaveMedia = { saveItem -> viewModel.saveMedia(saveItem) },
@@ -597,7 +632,15 @@ fun HomeScreen(
 
     if (uiState.showClearAllDialog) {
         ClearAllConfirmDialog(
-            onConfirm = { viewModel.clearAllNotifications() },
+            onConfirm = {
+                BiometricAuthUtils.authenticateForDeletion(
+                    context = context,
+                    title = "Clear All Logs",
+                    subtitle = "Verify fingerprint to delete all notifications"
+                ) {
+                    viewModel.clearAllNotifications()
+                }
+            },
             onDismiss = { viewModel.showClearAllDialog(false) }
         )
     }
@@ -623,7 +666,13 @@ fun HomeScreen(
             apps = uiState.filterApps,
             onCountMatches = { start, end, pkg -> viewModel.countInDateRange(start, end, pkg) },
             onConfirm = { start, end, label, pkg ->
-                viewModel.deleteInDateRange(start, end, label, pkg)
+                BiometricAuthUtils.authenticateForDeletion(
+                    context = context,
+                    title = "Delete Logs ($label)",
+                    subtitle = "Verify fingerprint to delete logs in range"
+                ) {
+                    viewModel.deleteInDateRange(start, end, label, pkg)
+                }
             },
             onDismiss = { viewModel.showDateDeleteDialog(false) }
         )

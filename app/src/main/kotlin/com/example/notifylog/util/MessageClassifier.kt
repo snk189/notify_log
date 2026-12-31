@@ -39,6 +39,7 @@ object MessageClassifier {
 
     private val REPLY_PHRASES = listOf(
         "replied to ",
+        "reply to ",
         "replied:",
         "in reply to ",
         "replying to ",
@@ -87,9 +88,9 @@ object MessageClassifier {
             return MessageKind.REACTION
         }
 
-        if (REPLY_PHRASES.any { lower.startsWith(it) || lower.contains(" $it") } ||
-            cleaned.startsWith("↩") ||
-            cleaned.startsWith("↪")
+        if (REPLY_PHRASES.any { lower.startsWith(it) || lower.contains(" $it") || lower.contains("\n$it") } ||
+            cleaned.contains("↩") ||
+            cleaned.contains("↪")
         ) {
             return MessageKind.REPLY
         }

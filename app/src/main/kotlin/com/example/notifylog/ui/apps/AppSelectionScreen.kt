@@ -44,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.notifylog.data.model.TrackedApp
 import com.example.notifylog.ui.components.AppIconBadge
+import com.example.notifylog.util.BiometricAuthUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +57,7 @@ fun AppSelectionScreen(
     onNavigateBack: () -> Unit,
     onAppClick: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     var showMenu by remember { mutableStateOf(false) }
 
@@ -186,7 +189,15 @@ fun AppSelectionScreen(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { viewModel.confirmDeleteAppLogs() },
+                    onClick = {
+                        BiometricAuthUtils.authenticateForDeletion(
+                            context = context,
+                            title = "Delete ${app.appName} Logs",
+                            subtitle = "Verify fingerprint to delete ${app.notificationCount} logs"
+                        ) {
+                            viewModel.confirmDeleteAppLogs()
+                        }
+                    },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
                     Text("Delete")

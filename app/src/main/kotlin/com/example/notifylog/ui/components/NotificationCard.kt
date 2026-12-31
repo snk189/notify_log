@@ -3,6 +3,8 @@ package com.example.notifylog.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ContentCopy
@@ -82,9 +85,10 @@ fun NotificationCard(
     val replyDetails = remember(item.text, item.subText) {
         MessageClassifier.extractReplyDetails(item.text, item.subText)
     }
-    val hasLinks = remember(item.text) {
-        MessageClassifier.hasLinks(item.text)
+    val links = remember(item.text) {
+        MessageClassifier.extractLinks(item.text)
     }
+    val hasLinks = links.isNotEmpty()
 
     val reactionAccent = Color(0xFFB366FF)
     val replyAccent = Color(0xFF00BFA5)
@@ -266,6 +270,32 @@ fun NotificationCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                if (links.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            val rawUrl = links.first()
+                            val openUrl = if (rawUrl.startsWith("http", ignoreCase = true)) rawUrl else "https://$rawUrl"
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Open Link",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 IconButton(
