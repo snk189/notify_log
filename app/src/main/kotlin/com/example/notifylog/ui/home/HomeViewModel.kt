@@ -93,16 +93,15 @@ class HomeViewModel(private val context: Context) : ViewModel() {
             val fetched = repository.getNotifications(
                 packageName = state.selectedAppFilter,
                 query = query,
-                limit = if (state.messageKindFilter != null) 500 else 250,
+                limit = if (state.messageKindFilter != null || state.linksOnlyFilter) 500 else 250,
                 mediaOnly = state.mediaOnlyFilter || state.mediaTypeFilter != null,
                 mediaTypeFilter = state.mediaTypeFilter,
                 deletedOnly = state.deletedOnlyFilter,
                 bookmarkedOnly = state.bookmarkedOnlyFilter
             )
-            val notifs = if (state.messageKindFilter != null) {
-                fetched.filter { MessageClassifier.classify(it) == state.messageKindFilter }
-            } else {
-                fetched
+            val notifs = fetched.filter { item ->
+                (state.messageKindFilter == null || MessageClassifier.classify(item) == state.messageKindFilter) &&
+                    (!state.linksOnlyFilter || MessageClassifier.hasLinks(item.text))
             }
             val total = repository.getTotalNotificationCount()
             val mediaCount = repository.getNotifications(mediaOnly = true, limit = 500).size
@@ -184,6 +183,11 @@ class HomeViewModel(private val context: Context) : ViewModel() {
             val next = if (it.messageKindFilter == kind) null else kind
             it.copy(messageKindFilter = next)
         }
+        loadData()
+    }
+
+    fun toggleLinksOnlyFilter() {
+        _uiState.update { it.copy(linksOnlyFilter = !it.linksOnlyFilter) }
         loadData()
     }
 

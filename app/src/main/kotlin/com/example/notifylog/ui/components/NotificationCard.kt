@@ -79,22 +79,31 @@ fun NotificationCard(
     val messageKind = remember(item.text, item.subText, item.isDeletedMessage) {
         MessageClassifier.classify(item)
     }
+    val replyDetails = remember(item.text, item.subText) {
+        MessageClassifier.extractReplyDetails(item.text, item.subText)
+    }
+    val hasLinks = remember(item.text) {
+        MessageClassifier.hasLinks(item.text)
+    }
 
     val reactionAccent = Color(0xFFB366FF)
     val replyAccent = Color(0xFF00BFA5)
+    val replyToMeAccent = Color(0xFF00E5FF)
 
-    val cardBorder = when (messageKind) {
-        MessageKind.DELETED -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
-        MessageKind.REACTION -> BorderStroke(1.dp, reactionAccent.copy(alpha = 0.65f))
-        MessageKind.REPLY -> BorderStroke(1.dp, replyAccent.copy(alpha = 0.65f))
-        MessageKind.MESSAGE -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    val cardBorder = when {
+        messageKind == MessageKind.DELETED -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
+        messageKind == MessageKind.REACTION -> BorderStroke(1.dp, reactionAccent.copy(alpha = 0.65f))
+        replyDetails.isReplyToMe -> BorderStroke(1.5.dp, replyToMeAccent.copy(alpha = 0.85f))
+        messageKind == MessageKind.REPLY -> BorderStroke(1.dp, replyAccent.copy(alpha = 0.65f))
+        else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
     }
 
-    val cardContainerColor = when (messageKind) {
-        MessageKind.DELETED -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
-        MessageKind.REACTION -> reactionAccent.copy(alpha = 0.12f)
-        MessageKind.REPLY -> replyAccent.copy(alpha = 0.12f)
-        MessageKind.MESSAGE -> MaterialTheme.colorScheme.surfaceContainer
+    val cardContainerColor = when {
+        messageKind == MessageKind.DELETED -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+        messageKind == MessageKind.REACTION -> reactionAccent.copy(alpha = 0.12f)
+        replyDetails.isReplyToMe -> replyToMeAccent.copy(alpha = 0.16f)
+        messageKind == MessageKind.REPLY -> replyAccent.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
 
     Card(
@@ -204,6 +213,21 @@ fun NotificationCard(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
+                        } else if (replyDetails.isReplyToMe) {
+                            Surface(
+                                color = replyToMeAccent.copy(alpha = 0.25f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Replied to You",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = replyToMeAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                         } else if (messageKind == MessageKind.REPLY) {
                             Surface(
                                 color = replyAccent.copy(alpha = 0.2f),
@@ -213,6 +237,22 @@ fun NotificationCard(
                                     text = "Reply",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = replyAccent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        if (hasLinks) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Link",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false,

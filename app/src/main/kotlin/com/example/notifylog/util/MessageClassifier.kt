@@ -10,6 +10,13 @@ enum class MessageKind {
     MESSAGE
 }
 
+data class ReplyDetails(
+    val isReply: Boolean = false,
+    val isReplyToMe: Boolean = false,
+    val quotedMessage: String? = null,
+    val replyBody: String = ""
+)
+
 object MessageClassifier {
 
     private val DIRECTIONAL_MARKS_REGEX = Regex("""[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]""")
@@ -38,6 +45,32 @@ object MessageClassifier {
         "quoted "
     )
 
+    private val REPLY_TO_ME_PHRASES = listOf(
+        "replied to you",
+        "replied to your",
+        "in reply to you",
+        "in reply to your",
+        "replying to you",
+        "replying to your",
+        "quoted you",
+        "quoted your"
+    )
+
+    private val QUOTED_REPLY_REGEX = Regex(
+        """(?:replied to|in reply to|replying to|quoted)\s+(?:you|your message|[“"]([^”"]+)[”"])\s*(?::|\n|-)?\s*(.*)$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+
+    private val QUOTED_REACTION_REGEX = Regex(
+        """(?:reacted(?:\s+with)?\s+.+?\s+to|to)\s+[“"]([^”"]+)[”"]""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val URL_REGEX = Regex(
+        """((?:https?://|www\.)[^\s<>()\[\]{}"']+)""",
+        RegexOption.IGNORE_CASE
+    )
+
     fun classify(item: NotificationItem): MessageKind {
         return classify(item.text, item.subText, item.isDeletedMessage)
     }
@@ -56,12 +89,54 @@ object MessageClassifier {
 
         if (REPLY_PHRASES.any { lower.startsWith(it) || lower.contains(" $it") } ||
             cleaned.startsWith("↩") ||
-            cleaned.startsWith("↪") ||
-            subText?.lowercase(Locale.ROOT)?.contains("reply") == true
+            cleaned.startsWith("↪")
         ) {
             return MessageKind.REPLY
         }
 
         return MessageKind.MESSAGE
     }
+
+    fun extractReplyDetails(text: String, subText: String? = null): ReplyDetails {
+        val cleaned = text.replace(DIRECTIONAL_MARKS_REGEX, "").trim()
+        val lower = cleaned.lowercase(Locale.ROOT)
+        val kind = classify(cleaned, subText, isDeleted = false)
+
+        if (kind == MessageKind.REACTION) {
+            val quote = QUOTED_REACTION_REGEX.find(cleaned)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+            return ReplyDetails(
+                isReply = false,
+                isReplyToMe = lower.contains("your message") || lower.contains("to you"),
+                quotedMessage = quote,
+                replyBody = cleaned
+            )
+        }
+
+        if (kind != MessageKind.REPLY) {
+            return ReplyDetails(isReply = false, replyBody = cleaned)
+        }
+
+        val isToMe = REPLY_TO_ME_PHRASES.any { lower.contains(it) }
+        val match = QUOTED_REPLY_REGEX.find(cleaned)
+        val quoted = match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+        val body = match?.groupValues?.getOrNull(2)?.trim()?.takeIf { it.isNotBlank() } ?: cleaned
+
+        return ReplyDetails(
+            isReply = true,
+            isReplyToMe = isToMe,
+            quotedMessage = quoted,
+            replyBody = body
+        )
+    }
+
+    fun extractLinks(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        return URL_REGEX.findAll(text)
+            .map { it.groupValues[1].trimEnd('.', ',', ';', '!', '?', ')') }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toList()
+    }
+
+    fun hasLinks(text: String): Boolean = extractLinks(text).isNotEmpty()
 }

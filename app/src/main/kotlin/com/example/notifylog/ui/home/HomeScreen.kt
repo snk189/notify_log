@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -375,6 +376,15 @@ fun HomeScreen(
                         Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     label = { Text("Docs") }
+                )
+
+                FilterChip(
+                    selected = uiState.linksOnlyFilter,
+                    onClick = { viewModel.toggleLinksOnlyFilter() },
+                    leadingIcon = {
+                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Links") }
                 )
 
                 FilterChip(

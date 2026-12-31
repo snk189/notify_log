@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 8,
-        "versionName": "1.7",
+        "versionCode": 9,
+        "versionName": "1.8",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Fixed Reply badge wrapping (Repl-y) with FlowRow, blocked copying risky executables/APKs from attachment URIs."
+        "changeLog": "Highlighted Replied to You badge, quoted Replying To & preceding chat context in detail dialog, and dedicated Links filter button + clickable links."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 8,
-                "versionName": "1.7"
+                "versionCode": 9,
+                "versionName": "1.8"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))
