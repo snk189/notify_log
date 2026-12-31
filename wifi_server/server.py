@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 7,
-        "versionName": "1.6",
+        "versionCode": 8,
+        "versionName": "1.7",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Shows current & new versions in Wi-Fi Updates, pulls only when newer version exists, plus Reactions/Replies/Messages colors, 1:1 WhatsApp dedup, Remove Duplicates button, and TopAppBar fix."
+        "changeLog": "Fixed Reply badge wrapping (Repl-y) with FlowRow, blocked copying risky executables/APKs from attachment URIs."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 7,
-                "versionName": "1.6"
+                "versionCode": 8,
+                "versionName": "1.7"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))

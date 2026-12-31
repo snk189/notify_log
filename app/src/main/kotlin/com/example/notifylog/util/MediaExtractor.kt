@@ -38,7 +38,19 @@ object MediaExtractor {
 
     private val DURATION_REGEX = Regex("""\((\d+:\d{2})\)""")
 
-    fun isRiskyDocument(name: String?, text: String?): Boolean {
+    private val RISKY_MIME_TYPES = setOf(
+        "application/vnd.android.package-archive",
+        "application/x-msdownload",
+        "application/x-sh",
+        "application/x-bat",
+        "application/javascript",
+        "text/javascript",
+        "text/html"
+    )
+
+    fun isRiskyDocument(name: String?, text: String?, mimeType: String? = null): Boolean {
+        val m = mimeType?.lowercase(Locale.ROOT)?.trim()
+        if (m != null && RISKY_MIME_TYPES.any { m.contains(it) }) return true
         val combined = listOfNotNull(name, text).joinToString(" ").lowercase(Locale.ROOT)
         return RISKY_EXTENSIONS.any { ext ->
             combined.contains(".$ext")
@@ -48,6 +60,7 @@ object MediaExtractor {
     /**
      * Extracts media for a single MessagingStyle message bundle using ONLY its own data URI/MIME.
      * Never falls back to notification-level EXTRA_LARGE_ICON (which is the group/contact profile photo).
+     * Never copies bytes of risky executables/installers/scripts.
      */
     fun extractFromMessageBundle(
         context: Context,
@@ -61,6 +74,11 @@ object MediaExtractor {
             val mimeType = bundle.getString("type")
                 ?: try { context.contentResolver.getType(uri) } catch (_: Exception) { null }
                 ?: hint.mediaMimeType
+
+            if (isRiskyDocument(hint.mediaName, "$messageText ${uri}", mimeType)) {
+                Log.w(TAG, "Blocked copying risky attachment URI: $uri ($mimeType)")
+                return hint.copy(mediaUri = null, mediaMimeType = mimeType)
+            }
 
             val detectedType = classifyType(mimeType, hint.mediaType, uri.toString())
             val ext = extensionForMime(mimeType, detectedType)

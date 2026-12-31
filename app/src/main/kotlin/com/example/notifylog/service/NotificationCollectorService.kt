@@ -348,7 +348,12 @@ class NotificationCollectorService : NotificationListenerService() {
                     }
 
                     var autoSaved = false
-                    if (entry.media.mediaUri != null && prefs.isAutoSaveMediaEnabled) {
+                    val isRisky = MediaExtractor.isRiskyDocument(
+                        entry.media.mediaName,
+                        entry.text,
+                        entry.media.mediaMimeType
+                    )
+                    if (entry.media.mediaUri != null && prefs.isAutoSaveMediaEnabled && !isRisky) {
                         autoSaved = MediaStorageUtils.saveFileToDevice(
                             context = applicationContext,
                             filePath = entry.media.mediaUri,
