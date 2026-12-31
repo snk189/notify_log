@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 15,
-  "versionName": "2.4",
+  "versionCode": 16,
+  "versionName": "2.5",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
   "apkSize": 19643680,
-  "changeLog": "2-row filter strip, TopAppBar overlap fix, auto-dismissing cleanup popup, Open Link button on cards, fingerprint auth on all deletions, 24h backup recovery retention, and improved general Reply detection."
+  "changeLog": "Renamed Delete by Date Range to Delete and removed quick presets in delete mode."
 }

@@ -216,7 +216,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete by Date Range") },
+                                    text = { Text("Delete") },
                                     leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null) },
                                     onClick = {
                                         viewModel.showDateDeleteDialog(true)
@@ -661,7 +661,7 @@ fun HomeScreen(
 
     if (uiState.showDateDeleteDialog) {
         DateRangeDialog(
-            title = "Delete Logs by Date Range",
+            title = "Delete Logs",
             isDeleteMode = true,
             apps = uiState.filterApps,
             onCountMatches = { start, end, pkg -> viewModel.countInDateRange(start, end, pkg) },

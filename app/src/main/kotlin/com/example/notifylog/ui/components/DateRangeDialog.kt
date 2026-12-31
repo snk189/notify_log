@@ -101,75 +101,77 @@ fun DateRangeDialog(
         title = { Text(title) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Quick Presets",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (!isDeleteMode) {
+                    Text(
+                        text = "Quick Presets",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = customLabel == "Today",
-                        onClick = {
-                            startMs = todayStart
-                            isTillNow = true
-                            endMs = System.currentTimeMillis()
-                            customLabel = "Today"
-                        },
-                        label = { Text("Today") }
-                    )
-                    FilterChip(
-                        selected = customLabel == "Last 24h",
-                        onClick = {
-                            val t = System.currentTimeMillis()
-                            startMs = t - 86_400_000L
-                            isTillNow = true
-                            endMs = t
-                            customLabel = "Last 24h"
-                        },
-                        label = { Text("Last 24h") }
-                    )
-                    FilterChip(
-                        selected = customLabel == "Last 7 Days",
-                        onClick = {
-                            val t = System.currentTimeMillis()
-                            startMs = t - 7L * 86_400_000L
-                            isTillNow = true
-                            endMs = t
-                            customLabel = "Last 7 Days"
-                        },
-                        label = { Text("Last 7d") }
-                    )
-                    FilterChip(
-                        selected = customLabel == "Last 30 Days",
-                        onClick = {
-                            val t = System.currentTimeMillis()
-                            startMs = t - 30L * 86_400_000L
-                            isTillNow = true
-                            endMs = t
-                            customLabel = "Last 30d"
-                        },
-                        label = { Text("Last 30d") }
-                    )
-                    FilterChip(
-                        selected = customLabel == "All Till Now",
-                        onClick = {
-                            startMs = 0L
-                            isTillNow = true
-                            endMs = System.currentTimeMillis()
-                            customLabel = "All Till Now"
-                        },
-                        label = { Text("Till Now") }
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = customLabel == "Today",
+                            onClick = {
+                                startMs = todayStart
+                                isTillNow = true
+                                endMs = System.currentTimeMillis()
+                                customLabel = "Today"
+                            },
+                            label = { Text("Today") }
+                        )
+                        FilterChip(
+                            selected = customLabel == "Last 24h",
+                            onClick = {
+                                val t = System.currentTimeMillis()
+                                startMs = t - 86_400_000L
+                                isTillNow = true
+                                endMs = t
+                                customLabel = "Last 24h"
+                            },
+                            label = { Text("Last 24h") }
+                        )
+                        FilterChip(
+                            selected = customLabel == "Last 7 Days",
+                            onClick = {
+                                val t = System.currentTimeMillis()
+                                startMs = t - 7L * 86_400_000L
+                                isTillNow = true
+                                endMs = t
+                                customLabel = "Last 7 Days"
+                            },
+                            label = { Text("Last 7d") }
+                        )
+                        FilterChip(
+                            selected = customLabel == "Last 30 Days",
+                            onClick = {
+                                val t = System.currentTimeMillis()
+                                startMs = t - 30L * 86_400_000L
+                                isTillNow = true
+                                endMs = t
+                                customLabel = "Last 30d"
+                            },
+                            label = { Text("Last 30d") }
+                        )
+                        FilterChip(
+                            selected = customLabel == "All Till Now",
+                            onClick = {
+                                startMs = 0L
+                                isTillNow = true
+                                endMs = System.currentTimeMillis()
+                                customLabel = "All Till Now"
+                            },
+                            label = { Text("Till Now") }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = "Custom Date Range",
@@ -286,7 +288,7 @@ fun DateRangeDialog(
                     ButtonDefaults.buttonColors()
                 }
             ) {
-                Text(if (isDeleteMode) "Delete Range" else "Apply Filter")
+                Text(if (isDeleteMode) "Delete" else "Apply Filter")
             }
         },
         dismissButton = {
