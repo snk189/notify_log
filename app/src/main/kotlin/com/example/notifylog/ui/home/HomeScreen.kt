@@ -1,5 +1,6 @@
 package com.example.notifylog.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +100,7 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     var showMenu by remember { mutableStateOf(false) }
+    var isSearchOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.duplicateCleanupResult) {
         if (uiState.duplicateCleanupResult != null) {
@@ -179,6 +181,22 @@ fun HomeScreen(
                         ),
                         border = null
                     )
+
+                    IconButton(onClick = {
+                        if (isSearchOpen) {
+                            isSearchOpen = false
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                viewModel.onSearchQueryChanged("")
+                            }
+                        } else {
+                            isSearchOpen = true
+                        }
+                    }) {
+                        Icon(
+                            imageVector = if (isSearchOpen) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = "Search"
+                        )
+                    }
 
                     IconButton(onClick = { viewModel.loadData() }) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
@@ -320,29 +338,32 @@ fun HomeScreen(
                 )
             }
 
-            // Search Bar
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = { viewModel.onSearchQueryChanged(it) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                placeholder = { Text("Search messages, senders, or filenames...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear")
+            // Collapsible Search Bar
+            AnimatedVisibility(visible = isSearchOpen || uiState.searchQuery.isNotEmpty()) {
+                OutlinedTextField(
+                    value = uiState.searchQuery,
+                    onValueChange = { viewModel.onSearchQueryChanged(it) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    placeholder = { Text("Search...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            viewModel.onSearchQueryChanged("")
+                            isSearchOpen = false
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close Search")
                         }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                    )
                 )
-            )
+            }
 
             // Row 1: Media Type Filters
             Row(

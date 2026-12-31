@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 18,
-        "versionName": "2.7",
+        "versionCode": 19,
+        "versionName": "2.8",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Deep FPS optimization: removed card shadows, replaced FlowRow with single-pass Row, ThreadLocal DateUtils, background icon pre-warming, and fast SQL COUNT queries."
+        "changeLog": "Release-mode AOT build for smooth 60+ FPS Compose scrolling + collapsible Search icon button in top bar."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 18,
-                "versionName": "2.7"
+                "versionCode": 19,
+                "versionName": "2.8"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))

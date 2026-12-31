@@ -11,12 +11,13 @@ android {
         applicationId = "com.example.notifylog"
         minSdk = 24
         targetSdk = 36
-        versionCode = 18
-        versionName = "2.7"
+        versionCode = 19
+        versionName = "2.8"
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -124,8 +125,44 @@ tasks.register("copyDebugApkToRoot") {
     }
 }
 
+val releaseApkInput = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+
+tasks.register("copyReleaseApkToDesktop") {
+    dependsOn("packageRelease")
+    inputs.file(releaseApkInput)
+    outputs.file(desktopApkFile)
+    doLast {
+        val src = inputs.files.singleFile
+        val dst = outputs.files.singleFile
+        if (src.exists()) {
+            src.copyTo(dst, overwrite = true)
+            println("Copied Release APK to Desktop: ${dst.absolutePath}")
+        }
+    }
+}
+
+tasks.register("copyReleaseApkToRoot") {
+    dependsOn("packageRelease")
+    inputs.file(releaseApkInput)
+    outputs.files(rootApkFile, wifiServerApkFile)
+    doLast {
+        val src = inputs.files.singleFile
+        val dstList = outputs.files.toList()
+        if (src.exists()) {
+            for (dst in dstList) {
+                dst.parentFile?.mkdirs()
+                src.copyTo(dst, overwrite = true)
+                println("Copied Release APK to: ${dst.absolutePath}")
+            }
+        }
+    }
+}
+
 afterEvaluate {
     tasks.named("assembleDebug").configure {
         finalizedBy("copyDebugApkToDesktop", "copyDebugApkToRoot")
+    }
+    tasks.named("assembleRelease").configure {
+        finalizedBy("copyReleaseApkToDesktop", "copyReleaseApkToRoot")
     }
 }
