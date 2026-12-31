@@ -273,15 +273,35 @@ class NotificationRepository private constructor(private val context: Context) {
     suspend fun refreshTrackedApps(): List<TrackedApp> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val installedApps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        val installedPackages = HashSet<String>(installedApps.size)
         for (info in installedApps) {
             val pkg = info.packageName
             if (pkg == context.packageName) continue
+            installedPackages.add(pkg)
             if (dbHelper.isAppTracked(pkg) == null) {
                 val appName = pm.getApplicationLabel(info).toString()
                 val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                dbHelper.setAppTracked(pkg, appName, !isSystem, isSystem)
+                val defaultTracked = pkg != "android" && pkg != "com.android.systemui"
+                dbHelper.setAppTracked(pkg, appName, defaultTracked, isSystem)
             }
         }
+        // Clean out uninstalled apps from tracked_apps while keeping their notifications intact
+        dbHelper.removeUninstalledTrackedApps(installedPackages)
         dbHelper.getTrackedAppsWithCounts()
+    }
+
+    suspend fun getAllNotificationsForBackup(): List<NotificationItem> = withContext(Dispatchers.IO) {
+        dbHelper.getAllNotificationsForBackup()
+    }
+
+    suspend fun importBackup(
+        notifications: List<NotificationItem>,
+        trackedApps: List<TrackedApp>
+    ): Int = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val count = dbHelper.importBackup(notifications, trackedApps)
+            if (count > 0) notifyChanged()
+            count
+        }
     }
 }

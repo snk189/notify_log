@@ -13,6 +13,7 @@ import com.example.notifylog.data.prefs.AppPreferences
 import com.example.notifylog.data.repository.NotificationRepository
 import com.example.notifylog.util.AppIconUtils
 import com.example.notifylog.util.ContactTrustUtils
+import com.example.notifylog.util.EncryptedBackupManager
 import com.example.notifylog.util.ExtractedMedia
 import com.example.notifylog.util.MediaExtractor
 import com.example.notifylog.util.MediaStorageUtils
@@ -428,6 +429,11 @@ class NotificationCollectorService : NotificationListenerService() {
                     )
                     if (insertedId > 0) {
                         Log.d(TAG, "Captured #$insertedId: $appName | $effectiveTitle | type=${entry.media.mediaType}")
+                        if (prefs.isAutoBackupEnabled &&
+                            System.currentTimeMillis() - prefs.lastBackupTimestamp > 60_000L
+                        ) {
+                            EncryptedBackupManager.exportEncryptedBackup(applicationContext)
+                        }
                     }
                 }
             } catch (e: Exception) {

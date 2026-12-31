@@ -2,6 +2,7 @@ package com.example.notifylog
 
 import android.app.Application
 import com.example.notifylog.data.repository.NotificationRepository
+import com.example.notifylog.util.EncryptedBackupManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,7 +15,10 @@ class NotifyLogApplication : Application() {
         super.onCreate()
         appScope.launch {
             val repo = NotificationRepository.getInstance(applicationContext)
-            repo.getTrackedAppsWithNotificationCounts()
+            if (repo.getTotalNotificationCount() == 0) {
+                EncryptedBackupManager.restoreFromPrimaryFile(applicationContext)
+            }
+            repo.refreshTrackedApps()
         }
     }
 }

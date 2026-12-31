@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderShared
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -102,6 +104,10 @@ fun SettingsScreen(
     var autoSaveEnabled by remember { mutableStateOf(prefs.isAutoSaveMediaEnabled) }
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
     var trustedContactsOnly by remember { mutableStateOf(prefs.onlyTrustedContactsForMedia) }
+    var autoBackupEnabled by remember { mutableStateOf(prefs.isAutoBackupEnabled) }
+    var backupPassphrase by remember { mutableStateOf(prefs.backupPassphrase) }
+    var backupStatusText by remember { mutableStateOf<String?>(null) }
+    var isBackingUpOrRestoring by remember { mutableStateOf(false) }
 
     var phoneWifiIp by remember { mutableStateOf(com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown") }
     val installedVersion = remember { com.example.notifylog.util.AppUpdateManager.getInstalledVersion(context) }
@@ -125,7 +131,29 @@ fun SettingsScreen(
         autoSaveEnabled = prefs.isAutoSaveMediaEnabled
         syncWhatsAppLocal = prefs.isSyncWhatsAppLocalEnabled
         trustedContactsOnly = prefs.onlyTrustedContactsForMedia
+        autoBackupEnabled = prefs.isAutoBackupEnabled
         phoneWifiIp = com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown"
+    }
+
+    val backupPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isBackingUpOrRestoring = true
+                val res = com.example.notifylog.util.EncryptedBackupManager.restoreFromUri(
+                    context = context,
+                    uri = uri,
+                    passphraseOverride = backupPassphrase
+                )
+                isBackingUpOrRestoring = false
+                backupStatusText = if (res.success) {
+                    "Restored ${res.count} notifications from selected file."
+                } else {
+                    res.error ?: "Restore failed"
+                }
+            }
+        }
     }
 
     val contactsPermLauncher = rememberLauncherForActivityResult(
@@ -575,6 +603,139 @@ fun SettingsScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                SectionHeader("Encrypted Persistent Backup (AES-256)")
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "AES-256 Encrypted Folder Backup",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Saved to ${com.example.notifylog.util.EncryptedBackupManager.getBackupDisplayPath()} so uninstalling/reinstalling NotifyLog restores all logs & settings.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Auto-Backup on new logs",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = autoBackupEnabled,
+                                onCheckedChange = { enabled ->
+                                    prefs.isAutoBackupEnabled = enabled
+                                    autoBackupEnabled = enabled
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = backupPassphrase,
+                            onValueChange = {
+                                backupPassphrase = it
+                                prefs.backupPassphrase = it
+                            },
+                            label = { Text("Custom Passphrase (optional — blank = auto-restore)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        isBackingUpOrRestoring = true
+                                        val res = com.example.notifylog.util.EncryptedBackupManager.exportEncryptedBackup(
+                                            context = context,
+                                            passphraseOverride = backupPassphrase
+                                        )
+                                        isBackingUpOrRestoring = false
+                                        backupStatusText = if (res.success) {
+                                            "Encrypted ${res.count} logs to ${res.pathDescription}"
+                                        } else {
+                                            res.error ?: "Backup failed"
+                                        }
+                                    }
+                                },
+                                enabled = !isBackingUpOrRestoring,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Backup Now")
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        isBackingUpOrRestoring = true
+                                        val res = com.example.notifylog.util.EncryptedBackupManager.restoreFromPrimaryFile(
+                                            context = context,
+                                            passphraseOverride = backupPassphrase
+                                        )
+                                        isBackingUpOrRestoring = false
+                                        if (res.success) {
+                                            backupStatusText = "Restored ${res.count} logs from ${res.pathDescription}"
+                                        } else {
+                                            backupStatusText = res.error
+                                            backupPickerLauncher.launch(arrayOf("*/*"))
+                                        }
+                                    }
+                                },
+                                enabled = !isBackingUpOrRestoring,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Restore")
+                            }
+                        }
+
+                        backupStatusText?.let { msg ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }

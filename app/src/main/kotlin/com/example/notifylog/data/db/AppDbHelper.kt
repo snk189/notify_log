@@ -657,6 +657,105 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         db.update(TABLE_TRACKED_APPS, values, null, null)
     }
 
+    /**
+     * Removes apps that are no longer installed from tracked_apps so they don't appear in Tracked Apps,
+     * while preserving all of their historical notifications in the notifications table.
+     */
+    fun removeUninstalledTrackedApps(installedPackages: Set<String>): Int {
+        if (installedPackages.isEmpty()) return 0
+        val db = writableDatabase
+        val trackedPkgs = mutableListOf<String>()
+        db.query(TABLE_TRACKED_APPS, arrayOf(COL_APP_PACKAGE), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) {
+                trackedPkgs.add(c.getString(0))
+            }
+        }
+        val toRemove = trackedPkgs.filter { !installedPackages.contains(it) }
+        if (toRemove.isEmpty()) return 0
+        var removed = 0
+        db.beginTransaction()
+        try {
+            for (chunk in toRemove.chunked(400)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                removed += db.delete(TABLE_TRACKED_APPS, "$COL_APP_PACKAGE IN ($placeholders)", chunk.toTypedArray())
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return removed
+    }
+
+    fun getAllNotificationsForBackup(): List<NotificationItem> {
+        val db = readableDatabase
+        val result = mutableListOf<NotificationItem>()
+        db.query(TABLE_NOTIFICATIONS, null, null, null, null, null, "$COL_TIMESTAMP ASC").use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(cursorToNotification(cursor))
+            }
+        }
+        return result
+    }
+
+    fun importBackup(
+        notifications: List<NotificationItem>,
+        trackedApps: List<TrackedApp>
+    ): Int {
+        val db = writableDatabase
+        var insertedCount = 0
+        db.beginTransaction()
+        try {
+            for (app in trackedApps) {
+                val cv = ContentValues().apply {
+                    put(COL_APP_PACKAGE, app.packageName)
+                    put(COL_APP_NAME_TRACKED, app.appName)
+                    put(COL_IS_TRACKED, if (app.isTracked) 1 else 0)
+                    put(COL_IS_SYSTEM_APP, if (app.isSystemApp) 1 else 0)
+                }
+                db.insertWithOnConflict(TABLE_TRACKED_APPS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+
+            for (item in notifications) {
+                val exists = db.query(
+                    TABLE_NOTIFICATIONS,
+                    arrayOf(COL_ID),
+                    "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_TEXT = ? AND ABS($COL_TIMESTAMP - ?) <= 2000",
+                    arrayOf(item.packageName, item.title, item.text, item.timestamp.toString()),
+                    null, null, null, "1"
+                ).use { it.moveToFirst() }
+                if (!exists) {
+                    val values = ContentValues().apply {
+                        put(COL_PACKAGE_NAME, item.packageName)
+                        put(COL_APP_NAME, item.appName)
+                        put(COL_TITLE, item.title)
+                        put(COL_TEXT, item.text)
+                        put(COL_SUB_TEXT, item.subText)
+                        put(COL_TIMESTAMP, item.timestamp)
+                        put(COL_POST_TIME, item.postTime)
+                        put(COL_IS_GROUP, if (item.isGroup) 1 else 0)
+                        put(COL_GROUP_TITLE, item.groupTitle)
+                        put(COL_NOTIFICATION_KEY, item.notificationKey)
+                        put(COL_MEDIA_URI, item.mediaUri)
+                        put(COL_MEDIA_TYPE, item.mediaType)
+                        put(COL_MEDIA_MIME, item.mediaMimeType)
+                        put(COL_MEDIA_NAME, item.mediaName)
+                        put(COL_MEDIA_META, item.mediaMeta)
+                        put(COL_IS_DELETED, if (item.isDeletedMessage) 1 else 0)
+                        put(COL_IS_BOOKMARKED, if (item.isBookmarked) 1 else 0)
+                        put(COL_IS_SAVED, if (item.isSavedToDevice) 1 else 0)
+                    }
+                    if (db.insert(TABLE_NOTIFICATIONS, null, values) > 0) {
+                        insertedCount++
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return insertedCount
+    }
+
     fun getTrackedAppsWithCounts(): List<TrackedApp> {
         val db = readableDatabase
         val list = mutableListOf<TrackedApp>()
