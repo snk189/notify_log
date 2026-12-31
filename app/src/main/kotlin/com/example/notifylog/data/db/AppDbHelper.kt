@@ -620,6 +620,25 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         return 0
     }
 
+    fun getMediaNotificationCount(): Int {
+        val db = readableDatabase
+        db.rawQuery(
+            "SELECT COUNT(*) FROM $TABLE_NOTIFICATIONS WHERE ($COL_MEDIA_URI IS NOT NULL AND $COL_MEDIA_URI != '') OR ($COL_MEDIA_TYPE IS NOT NULL AND $COL_MEDIA_TYPE != '')",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getInt(0)
+        }
+        return 0
+    }
+
+    fun getDeletedNotificationCount(): Int {
+        val db = readableDatabase
+        db.rawQuery("SELECT COUNT(*) FROM $TABLE_NOTIFICATIONS WHERE $COL_IS_DELETED = 1", null).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getInt(0)
+        }
+        return 0
+    }
+
     fun isAppTracked(packageName: String): Boolean? {
         val db = readableDatabase
         db.query(

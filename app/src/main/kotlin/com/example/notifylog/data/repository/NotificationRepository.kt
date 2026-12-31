@@ -208,6 +208,14 @@ class NotificationRepository private constructor(private val context: Context) {
         dbHelper.getTotalNotificationCount()
     }
 
+    suspend fun getMediaNotificationCount(): Int = withContext(Dispatchers.IO) {
+        dbHelper.getMediaNotificationCount()
+    }
+
+    suspend fun getDeletedNotificationCount(): Int = withContext(Dispatchers.IO) {
+        dbHelper.getDeletedNotificationCount()
+    }
+
     suspend fun isAppTracked(packageName: String): Boolean = withContext(Dispatchers.IO) {
         val tracked = dbHelper.isAppTracked(packageName)
         if (tracked != null) {

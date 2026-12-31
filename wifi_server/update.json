@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 17,
-  "versionName": "2.6",
+  "versionCode": 18,
+  "versionName": "2.7",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
   "apkSize": 19643680,
-  "changeLog": "Fixed scroll lag: async LruCache for app icons & downsampled media thumbnails off the UI thread, plus LazyColumn contentType reuse."
+  "changeLog": "Deep FPS optimization: removed card shadows, replaced FlowRow with single-pass Row, ThreadLocal DateUtils, background icon pre-warming, and fast SQL COUNT queries."
 }

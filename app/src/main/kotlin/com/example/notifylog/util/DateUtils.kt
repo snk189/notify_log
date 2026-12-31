@@ -1,20 +1,27 @@
 package com.example.notifylog.util
 
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 object DateUtils {
 
+    private val timeFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("HH:mm", Locale.getDefault())
+    }
+    private val fullDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault())
+    }
+    private val shortDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("dd MMM", Locale.getDefault())
+    }
+
     fun formatTime(timestamp: Long): String {
-        val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-        return sdf.format(Date(timestamp))
+        return timeFormat.get()?.format(Date(timestamp)) ?: ""
     }
 
     fun formatFullDateTime(timestamp: Long): String {
-        val sdf = SimpleDateFormat("dd MMM yyyy, HH:mm:ss", Locale.getDefault())
-        return sdf.format(Date(timestamp))
+        return fullDateFormat.get()?.format(Date(timestamp)) ?: ""
     }
 
     fun formatRelativeTime(timestamp: Long): String {
@@ -32,10 +39,7 @@ object DateUtils {
             hours < 24 -> "${hours}h ago"
             days == 1L -> "Yesterday ${formatTime(timestamp)}"
             days < 7 -> "${days}d ago"
-            else -> {
-                val sdf = SimpleDateFormat("dd MMM", Locale.getDefault())
-                sdf.format(Date(timestamp))
-            }
+            else -> shortDateFormat.get()?.format(Date(timestamp)) ?: ""
         }
     }
 }

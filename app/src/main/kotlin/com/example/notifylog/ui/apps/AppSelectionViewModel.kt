@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notifylog.data.model.TrackedApp
 import com.example.notifylog.data.repository.NotificationRepository
+import com.example.notifylog.util.AppIconUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,6 +34,12 @@ class AppSelectionViewModel(private val context: Context) : ViewModel() {
                     isLoading = false,
                     apps = apps
                 )
+            }
+            // Pre-warm app icons in background so scrolling is 60+ FPS with zero IPC on UI thread
+            launch(Dispatchers.IO) {
+                apps.forEach { app ->
+                    AppIconUtils.loadAndCacheAppIcon(context.applicationContext, app.packageName)
+                }
             }
         }
     }

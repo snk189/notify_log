@@ -9,21 +9,27 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 object AppIconUtils {
 
-    private val iconCache = object : LruCache<String, ImageBitmap>(200) {}
+    private val iconCache = object : LruCache<String, ImageBitmap>(250) {}
+    private val missingIcons = ConcurrentHashMap.newKeySet<String>()
 
     fun getCachedAppIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
 
+    fun isIconKnownMissing(packageName: String): Boolean = missingIcons.contains(packageName)
+
     fun loadAndCacheAppIcon(context: Context, packageName: String, targetPx: Int = 96): ImageBitmap? {
         iconCache.get(packageName)?.let { return it }
+        if (missingIcons.contains(packageName)) return null
         return try {
             val drawable = context.packageManager.getApplicationIcon(packageName)
             val bitmap = drawable.toBitmap(width = targetPx, height = targetPx).asImageBitmap()
             iconCache.put(packageName, bitmap)
             bitmap
         } catch (_: Exception) {
+            missingIcons.add(packageName)
             null
         }
     }

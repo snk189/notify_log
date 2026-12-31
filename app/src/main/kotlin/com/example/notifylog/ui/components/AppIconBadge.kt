@@ -8,12 +8,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,12 +31,17 @@ fun AppIconBadge(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val cached = AppIconUtils.getCachedAppIcon(packageName)
+    var iconBitmap by remember(packageName) {
+        mutableStateOf(AppIconUtils.getCachedAppIcon(packageName))
+    }
 
-    val iconBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = packageName) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
+    if (iconBitmap == null && !AppIconUtils.isIconKnownMissing(packageName)) {
+        LaunchedEffect(packageName) {
+            val loaded = withContext(Dispatchers.IO) {
                 AppIconUtils.loadAndCacheAppIcon(context.applicationContext, packageName)
+            }
+            if (loaded != null) {
+                iconBitmap = loaded
             }
         }
     }

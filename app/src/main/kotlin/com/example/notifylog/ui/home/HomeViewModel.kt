@@ -108,8 +108,8 @@ class HomeViewModel(private val context: Context) : ViewModel() {
                 kindOk && linksOk && startOk && endOk
             }
             val total = repository.getTotalNotificationCount()
-            val mediaCount = repository.getNotifications(mediaOnly = true, limit = 500).size
-            val deletedCount = repository.getNotifications(deletedOnly = true, limit = 500).size
+            val mediaCount = repository.getMediaNotificationCount()
+            val deletedCount = repository.getDeletedNotificationCount()
 
             // Keep selected dialog/viewer item fresh if its DB record updated (e.g., saved/bookmarked/linked)
             val updatedSelected = state.selectedNotification?.let { sel ->

@@ -12,8 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,7 +58,6 @@ import com.example.notifylog.util.MessageClassifier
 import com.example.notifylog.util.MessageKind
 import java.io.File
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotificationCard(
     item: NotificationItem,
@@ -110,6 +107,10 @@ fun NotificationCard(
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
 
+    val relativeTime = remember(item.id, item.timestamp) {
+        DateUtils.formatRelativeTime(item.timestamp)
+    }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -117,7 +118,7 @@ fun NotificationCard(
         shape = RoundedCornerShape(16.dp),
         border = cardBorder,
         colors = CardDefaults.cardColors(containerColor = cardContainerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (item.isDeletedMessage) 3.dp else 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         if (item.isDeletedMessage) {
             Surface(
@@ -160,8 +161,8 @@ fun NotificationCard(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    FlowRow(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -170,7 +171,8 @@ fun NotificationCard(
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (item.isGroup) {
                             Surface(
@@ -266,7 +268,7 @@ fun NotificationCard(
                         }
                     }
                     Text(
-                        text = DateUtils.formatRelativeTime(item.timestamp),
+                        text = relativeTime,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
