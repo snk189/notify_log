@@ -166,6 +166,26 @@ class NotificationRepository private constructor(private val context: Context) {
         count
     }
 
+    suspend fun countNotificationsInRange(
+        startMs: Long,
+        endMs: Long,
+        packageName: String? = null
+    ): Int = withContext(Dispatchers.IO) {
+        dbHelper.countNotificationsInRange(startMs, endMs, packageName)
+    }
+
+    suspend fun deleteNotificationsInRange(
+        startMs: Long,
+        endMs: Long,
+        packageName: String? = null
+    ): Int = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val count = dbHelper.deleteNotificationsInRange(startMs, endMs, packageName)
+            if (count > 0) notifyChanged()
+            count
+        }
+    }
+
     suspend fun deleteNotification(id: Long): Boolean = withContext(Dispatchers.IO) {
         val ok = dbHelper.deleteNotification(id)
         if (ok) notifyChanged()

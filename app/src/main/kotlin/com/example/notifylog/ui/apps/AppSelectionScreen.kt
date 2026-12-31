@@ -17,8 +17,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,8 +33,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +57,11 @@ fun AppSelectionScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showMenu by remember { mutableStateOf(false) }
+
+    // Re-sort tracked apps to top whenever this screen is opened/reopened
+    LaunchedEffect(Unit) {
+        viewModel.loadApps()
+    }
 
     val filteredApps = remember(uiState.apps, uiState.searchQuery, uiState.showSystemApps) {
         uiState.apps.filter { app ->
@@ -158,6 +168,7 @@ fun AppSelectionScreen(
                         AppTrackedRow(
                             app = app,
                             onToggle = { viewModel.toggleAppTracked(app) },
+                            onDeleteLogs = { viewModel.requestDeleteAppLogs(app) },
                             onClick = { onAppClick(app.packageName, app.appName) }
                         )
                     }
@@ -165,12 +176,36 @@ fun AppSelectionScreen(
             }
         }
     }
+
+    uiState.appToDelete?.let { app ->
+        AlertDialog(
+            onDismissRequest = { viewModel.requestDeleteAppLogs(null) },
+            title = { Text("Delete ${app.appName} Logs?") },
+            text = {
+                Text("This will permanently delete all ${app.notificationCount} captured notifications from ${app.appName}.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.confirmDeleteAppLogs() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.requestDeleteAppLogs(null) }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
 fun AppTrackedRow(
     app: TrackedApp,
     onToggle: () -> Unit,
+    onDeleteLogs: () -> Unit,
     onClick: () -> Unit
 ) {
     Row(
@@ -196,6 +231,15 @@ fun AppTrackedRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (app.notificationCount > 0) {
+            IconButton(onClick = onDeleteLogs) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Delete ${app.appName} logs",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
         }
         Switch(
             checked = app.isTracked,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DownloadDone
@@ -75,6 +76,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.notifylog.ui.components.ClearAllConfirmDialog
+import com.example.notifylog.ui.components.DateRangeDialog
 import com.example.notifylog.ui.components.FullscreenMediaViewerDialog
 import com.example.notifylog.ui.components.NotificationCard
 import com.example.notifylog.ui.components.NotificationDetailDialog
@@ -192,6 +194,14 @@ fun HomeScreen(
                                     leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
                                     onClick = {
                                         viewModel.exportLogs()
+                                        showMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete by Date Range") },
+                                    leadingIcon = { Icon(Icons.Default.DateRange, contentDescription = null) },
+                                    onClick = {
+                                        viewModel.showDateDeleteDialog(true)
                                         showMenu = false
                                     }
                                 )
@@ -376,6 +386,15 @@ fun HomeScreen(
                         Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     label = { Text("Docs") }
+                )
+
+                FilterChip(
+                    selected = uiState.dateRangeStartMs != null,
+                    onClick = { viewModel.showDateFilterDialog(true) },
+                    leadingIcon = {
+                        Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text(uiState.dateRangeLabel ?: "Date Range") }
                 )
 
                 FilterChip(
@@ -580,6 +599,33 @@ fun HomeScreen(
         ClearAllConfirmDialog(
             onConfirm = { viewModel.clearAllNotifications() },
             onDismiss = { viewModel.showClearAllDialog(false) }
+        )
+    }
+
+    if (uiState.showDateFilterDialog) {
+        DateRangeDialog(
+            title = "Filter by Date Range",
+            isDeleteMode = false,
+            initialStartMs = uiState.dateRangeStartMs,
+            initialEndMs = uiState.dateRangeEndMs,
+            onClearFilter = { viewModel.clearDateRangeFilter() },
+            onConfirm = { start, end, label, _ ->
+                viewModel.applyDateRangeFilter(start, end, label)
+            },
+            onDismiss = { viewModel.showDateFilterDialog(false) }
+        )
+    }
+
+    if (uiState.showDateDeleteDialog) {
+        DateRangeDialog(
+            title = "Delete Logs by Date Range",
+            isDeleteMode = true,
+            apps = uiState.filterApps,
+            onCountMatches = { start, end, pkg -> viewModel.countInDateRange(start, end, pkg) },
+            onConfirm = { start, end, label, pkg ->
+                viewModel.deleteInDateRange(start, end, label, pkg)
+            },
+            onDismiss = { viewModel.showDateDeleteDialog(false) }
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.example.notifylog.ui.apps
 
 import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.notifylog.data.model.TrackedApp
@@ -41,6 +42,30 @@ class AppSelectionViewModel(private val context: Context) : ViewModel() {
 
     fun toggleShowSystemApps() {
         _uiState.update { it.copy(showSystemApps = !it.showSystemApps) }
+    }
+
+    fun requestDeleteAppLogs(app: TrackedApp?) {
+        _uiState.update { it.copy(appToDelete = app) }
+    }
+
+    fun confirmDeleteAppLogs() {
+        val app = _uiState.value.appToDelete ?: return
+        viewModelScope.launch {
+            val deleted = repository.clearNotificationsForPackage(app.packageName)
+            _uiState.update { state ->
+                state.copy(
+                    appToDelete = null,
+                    apps = state.apps.map {
+                        if (it.packageName == app.packageName) it.copy(notificationCount = 0) else it
+                    }
+                )
+            }
+            Toast.makeText(
+                context,
+                "Deleted $deleted notification${if (deleted == 1) "" else "s"} from ${app.appName}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     fun toggleAppTracked(app: TrackedApp) {

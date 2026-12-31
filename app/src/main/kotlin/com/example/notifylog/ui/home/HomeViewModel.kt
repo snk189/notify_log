@@ -94,15 +94,18 @@ class HomeViewModel(private val context: Context) : ViewModel() {
             val fetched = repository.getNotifications(
                 packageName = state.selectedAppFilter,
                 query = query,
-                limit = if (state.messageKindFilter != null || state.linksOnlyFilter) 500 else 250,
+                limit = if (state.messageKindFilter != null || state.linksOnlyFilter || state.dateRangeStartMs != null) 800 else 250,
                 mediaOnly = state.mediaOnlyFilter || state.mediaTypeFilter != null,
                 mediaTypeFilter = state.mediaTypeFilter,
                 deletedOnly = state.deletedOnlyFilter,
                 bookmarkedOnly = state.bookmarkedOnlyFilter
             )
             val notifs = fetched.filter { item ->
-                (state.messageKindFilter == null || MessageClassifier.classify(item) == state.messageKindFilter) &&
-                    (!state.linksOnlyFilter || MessageClassifier.hasLinks(item.text))
+                val kindOk = state.messageKindFilter == null || MessageClassifier.classify(item) == state.messageKindFilter
+                val linksOk = !state.linksOnlyFilter || MessageClassifier.hasLinks(item.text)
+                val startOk = state.dateRangeStartMs == null || item.timestamp >= state.dateRangeStartMs
+                val endOk = state.dateRangeEndMs == null || item.timestamp <= state.dateRangeEndMs
+                kindOk && linksOk && startOk && endOk
             }
             val total = repository.getTotalNotificationCount()
             val mediaCount = repository.getNotifications(mediaOnly = true, limit = 500).size
@@ -190,6 +193,62 @@ class HomeViewModel(private val context: Context) : ViewModel() {
     fun toggleLinksOnlyFilter() {
         _uiState.update { it.copy(linksOnlyFilter = !it.linksOnlyFilter) }
         loadData()
+    }
+
+    fun showDateFilterDialog(show: Boolean) {
+        _uiState.update { it.copy(showDateFilterDialog = show) }
+    }
+
+    fun showDateDeleteDialog(show: Boolean) {
+        _uiState.update { it.copy(showDateDeleteDialog = show) }
+    }
+
+    fun applyDateRangeFilter(startMs: Long, endMs: Long, label: String) {
+        _uiState.update {
+            it.copy(
+                dateRangeStartMs = startMs,
+                dateRangeEndMs = endMs,
+                dateRangeLabel = label,
+                showDateFilterDialog = false
+            )
+        }
+        loadData()
+    }
+
+    fun clearDateRangeFilter() {
+        _uiState.update {
+            it.copy(
+                dateRangeStartMs = null,
+                dateRangeEndMs = null,
+                dateRangeLabel = null,
+                showDateFilterDialog = false
+            )
+        }
+        loadData()
+    }
+
+    suspend fun countInDateRange(startMs: Long, endMs: Long, packageName: String?): Int {
+        return repository.countNotificationsInRange(startMs, endMs, packageName)
+    }
+
+    fun deleteInDateRange(startMs: Long, endMs: Long, label: String, packageName: String?) {
+        viewModelScope.launch {
+            val deleted = repository.deleteNotificationsInRange(startMs, endMs, packageName)
+            val msg = if (deleted > 0) {
+                "Deleted $deleted notification${if (deleted == 1) "" else "s"} ($label)"
+            } else {
+                "No notifications found in $label"
+            }
+            _uiState.update {
+                it.copy(
+                    showDateDeleteDialog = false,
+                    duplicateCleanupResult = msg
+                )
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            loadData(silent = true)
+            loadFilterApps()
+        }
     }
 
     fun removeDuplicates() {

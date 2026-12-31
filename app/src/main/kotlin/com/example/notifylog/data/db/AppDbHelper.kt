@@ -554,6 +554,47 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         )
     }
 
+    fun countNotificationsInRange(
+        startTimestamp: Long,
+        endTimestamp: Long,
+        packageName: String? = null
+    ): Int {
+        val db = readableDatabase
+        val where = if (!packageName.isNullOrBlank()) {
+            "$COL_TIMESTAMP >= ? AND $COL_TIMESTAMP <= ? AND $COL_PACKAGE_NAME = ?"
+        } else {
+            "$COL_TIMESTAMP >= ? AND $COL_TIMESTAMP <= ?"
+        }
+        val args = if (!packageName.isNullOrBlank()) {
+            arrayOf(startTimestamp.toString(), endTimestamp.toString(), packageName)
+        } else {
+            arrayOf(startTimestamp.toString(), endTimestamp.toString())
+        }
+        db.rawQuery("SELECT COUNT(*) FROM $TABLE_NOTIFICATIONS WHERE $where", args).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getInt(0)
+        }
+        return 0
+    }
+
+    fun deleteNotificationsInRange(
+        startTimestamp: Long,
+        endTimestamp: Long,
+        packageName: String? = null
+    ): Int {
+        val db = writableDatabase
+        val where = if (!packageName.isNullOrBlank()) {
+            "$COL_TIMESTAMP >= ? AND $COL_TIMESTAMP <= ? AND $COL_PACKAGE_NAME = ?"
+        } else {
+            "$COL_TIMESTAMP >= ? AND $COL_TIMESTAMP <= ?"
+        }
+        val args = if (!packageName.isNullOrBlank()) {
+            arrayOf(startTimestamp.toString(), endTimestamp.toString(), packageName)
+        } else {
+            arrayOf(startTimestamp.toString(), endTimestamp.toString())
+        }
+        return db.delete(TABLE_NOTIFICATIONS, where, args)
+    }
+
     fun deleteNotification(id: Long): Boolean {
         val db = writableDatabase
         return db.delete(TABLE_NOTIFICATIONS, "$COL_ID = ?", arrayOf(id.toString())) > 0
@@ -625,7 +666,7 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
             FROM $TABLE_TRACKED_APPS t
             LEFT JOIN $TABLE_NOTIFICATIONS n ON t.$COL_APP_PACKAGE = n.$COL_PACKAGE_NAME
             GROUP BY t.$COL_APP_PACKAGE
-            ORDER BY max_time DESC, t.$COL_APP_NAME_TRACKED ASC
+            ORDER BY t.$COL_IS_TRACKED DESC, max_time DESC, t.$COL_APP_NAME_TRACKED ASC
         """.trimIndent()
 
         db.rawQuery(query, null).use { cursor ->

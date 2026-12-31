@@ -25,6 +25,11 @@ data class HomeUiState(
     val bookmarkedOnlyFilter: Boolean = false,
     val linksOnlyFilter: Boolean = false,
     val messageKindFilter: MessageKind? = null,
+    val dateRangeStartMs: Long? = null,
+    val dateRangeEndMs: Long? = null,
+    val dateRangeLabel: String? = null,
+    val showDateFilterDialog: Boolean = false,
+    val showDateDeleteDialog: Boolean = false,
     val isCleaningDuplicates: Boolean = false,
     val duplicateCleanupResult: String? = null,
     val previewMediaItem: NotificationItem? = null
