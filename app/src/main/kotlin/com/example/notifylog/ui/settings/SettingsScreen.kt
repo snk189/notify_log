@@ -37,12 +37,15 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +64,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -380,131 +385,161 @@ fun SettingsScreen(
             }
 
             item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Wi-Fi Server Auto-Update",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Installed: v${installedVersion.second} (Build ${installedVersion.first})",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "Phone IP: $phoneWifiIp • Port ${com.example.notifylog.util.AppUpdateManager.DEFAULT_HTTP_PORT}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                fun runUpdateCheck(autoInstallIfNewer: Boolean = false) {
+                    if (isCheckingUpdate || isDownloadingUpdate) return
+                    scope.launch {
+                        isCheckingUpdate = true
+                        var targetIp = serverIpInput
+                        var res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
+                        if (res is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable) {
+                            val detected = com.example.notifylog.util.AppUpdateManager.autoDetectServerIp(context)
+                            if (detected != null && detected != targetIp) {
+                                targetIp = detected
+                                serverIpInput = detected
+                                res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
                             }
                         }
+                        isCheckingUpdate = false
+                        checkResult = res
+                        availableUpdate = when (res) {
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> res.info
+                            else -> null
+                        }
+                        if (autoInstallIfNewer && res is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable) {
+                            isDownloadingUpdate = true
+                            downloadProgress = 0f
+                            val file = com.example.notifylog.util.AppUpdateManager.downloadApk(
+                                context = context,
+                                apkUrl = res.info.apkUrl
+                            ) { p -> downloadProgress = p }
+                            isDownloadingUpdate = false
+                            if (file != null) {
+                                com.example.notifylog.util.AppUpdateManager.installApk(context, file)
+                            } else {
+                                Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                LaunchedEffect(Unit) {
+                    runUpdateCheck(autoInstallIfNewer = false)
+                }
+
+                val hasUpdate = checkResult is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable
+                val isUpToDate = checkResult is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate
+                val remoteInfo = when (val r = checkResult) {
+                    is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> r.info
+                    is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> r.info
+                    else -> null
+                }
+                val latestLabel = when {
+                    remoteInfo != null -> "v${remoteInfo.versionName} (build ${remoteInfo.versionCode})"
+                    isCheckingUpdate -> "Checking..."
+                    else -> "Unavailable"
+                }
+
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161822)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Wifi,
+                                contentDescription = null,
+                                tint = Color(0xFF34C759)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Wi-Fi Auto-Update",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = "Installed: v${installedVersion.second} (build ${installedVersion.first})  •  Latest: $latestLabel",
+                            color = if (hasUpdate) Color(0xFF34C759) else Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+
+                        Text(
+                            text = "Phone Wi-Fi IP: $phoneWifiIp",
+                            color = Color.White.copy(alpha = 0.65f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+
+                        OutlinedTextField(
+                            value = serverIpInput,
+                            onValueChange = { serverIpInput = it.trim() },
+                            label = { Text("Laptop IP (auto-scans if unreachable)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        val statusMessage = when (val r = checkResult) {
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable ->
+                                "Update available: v${r.info.versionName} (build ${r.info.versionCode}) — ${r.info.changeLog}"
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate ->
+                                "Up to date (v${r.currentVersion} • build ${installedVersion.first}) via $serverIpInput"
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerReachedNoUpdateFile ->
+                                "Server reached (HTTP ${r.httpCode}): ${r.message}"
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable ->
+                                r.reason
+                            is com.example.notifylog.util.AppUpdateManager.CheckResult.NetworkError ->
+                                r.reason
+                            null ->
+                                if (isCheckingUpdate) "Checking laptop over Wi-Fi..." else "Installed: v${installedVersion.second} (build ${installedVersion.first})"
+                        }
+
+                        Text(
+                            text = statusMessage,
+                            color = when {
+                                hasUpdate -> Color(0xFF34C759)
+                                checkResult is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable ||
+                                    checkResult is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerReachedNoUpdateFile ||
+                                    checkResult is com.example.notifylog.util.AppUpdateManager.CheckResult.NetworkError ->
+                                    MaterialTheme.colorScheme.error
+                                else -> Color.White.copy(alpha = 0.75f)
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+
+                        if (isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedTextField(
-                                value = serverIpInput,
-                                onValueChange = { serverIpInput = it.trim() },
-                                label = { Text("Laptop / Server IP") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            )
-
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        isAutoDetecting = true
-                                        val detected = com.example.notifylog.util.AppUpdateManager.autoDetectServerIp(context)
-                                        isAutoDetecting = false
-                                        if (detected != null) {
-                                            serverIpInput = detected
-                                            Toast.makeText(context, "Found Wi-Fi Server at $detected", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "Beacon not received. Verify Wi-Fi network.", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                enabled = !isAutoDetecting
+                            OutlinedButton(
+                                onClick = { runUpdateCheck(autoInstallIfNewer = false) },
+                                enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                if (isAutoDetecting) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                } else {
-                                    Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Auto-IP")
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        isCheckingUpdate = true
-                                        var targetIp = serverIpInput
-                                        var res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
-                                        if (res is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable) {
-                                            val detected = com.example.notifylog.util.AppUpdateManager.autoDetectServerIp(context)
-                                            if (detected != null && detected != targetIp) {
-                                                targetIp = detected
-                                                serverIpInput = detected
-                                                res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
-                                            }
-                                        }
-                                        isCheckingUpdate = false
-                                        checkResult = res
-                                        availableUpdate = when (res) {
-                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> res.info
-                                            else -> null
-                                        }
-                                    }
-                                },
-                                enabled = !isCheckingUpdate && !isDownloadingUpdate
-                            ) {
-                                if (isCheckingUpdate) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                                Text("Check Update")
+                                Text(if (isCheckingUpdate) "Scanning..." else "Check Wi-Fi")
                             }
 
-                            availableUpdate?.let { upd ->
-                                Button(
-                                    onClick = {
+                            val canPull = !isUpToDate
+                            Button(
+                                onClick = {
+                                    val upd = availableUpdate
+                                    if (upd != null && hasUpdate) {
                                         scope.launch {
                                             isDownloadingUpdate = true
+                                            downloadProgress = 0f
                                             val file = com.example.notifylog.util.AppUpdateManager.downloadApk(
                                                 context = context,
                                                 apkUrl = upd.apkUrl
@@ -516,75 +551,28 @@ fun SettingsScreen(
                                                 Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                    },
-                                    enabled = !isDownloadingUpdate
-                                ) {
-                                    if (isDownloadingUpdate) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("${(downloadProgress * 100).toInt()}%")
-                                    } else {
-                                        Text("Pull & Install Update")
+                                    } else if (!isUpToDate) {
+                                        runUpdateCheck(autoInstallIfNewer = true)
                                     }
-                                }
-                            }
-                        }
-
-                        // Granular status display so user and debugging know exactly what happened
-                        checkResult?.let { result ->
-                            Spacer(modifier = Modifier.height(10.dp))
-                            val (cardColor, textColor, textContent) = when (result) {
-                                is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> {
-                                    Triple(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                        MaterialTheme.colorScheme.onPrimaryContainer,
-                                        "NEW UPDATE AVAILABLE: v${result.info.versionName} (Build ${result.info.versionCode})\nCurrent Version: v${result.currentVersion} (Build ${installedVersion.first})\n${result.info.changeLog}"
-                                    )
-                                }
-                                is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> {
-                                    Triple(
-                                        MaterialTheme.colorScheme.secondaryContainer,
-                                        MaterialTheme.colorScheme.onSecondaryContainer,
-                                        "UP TO DATE: Installed v${result.currentVersion} (Build ${installedVersion.first}) matches server v${result.info.versionName} (Build ${result.info.versionCode})."
-                                    )
-                                }
-                                is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerReachedNoUpdateFile -> {
-                                    Triple(
-                                        MaterialTheme.colorScheme.errorContainer,
-                                        MaterialTheme.colorScheme.onErrorContainer,
-                                        "SERVER REACHED (HTTP ${result.httpCode}): ${result.message}"
-                                    )
-                                }
-                                is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable -> {
-                                    Triple(
-                                        MaterialTheme.colorScheme.errorContainer,
-                                        MaterialTheme.colorScheme.onErrorContainer,
-                                        "CANNOT REACH SERVER: ${result.reason}"
-                                    )
-                                }
-                                is com.example.notifylog.util.AppUpdateManager.CheckResult.NetworkError -> {
-                                    Triple(
-                                        MaterialTheme.colorScheme.errorContainer,
-                                        MaterialTheme.colorScheme.onErrorContainer,
-                                        "NETWORK ERROR: ${result.reason}"
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                color = cardColor,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                },
+                                enabled = !isCheckingUpdate && !isDownloadingUpdate && canPull,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (hasUpdate) Color(0xFF34C759) else Color(0xFF2C2C34),
+                                    contentColor = if (hasUpdate) Color.Black else Color.White,
+                                    disabledContainerColor = Color(0xFF23232A),
+                                    disabledContentColor = Color.White.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.weight(1f)
                             ) {
+                                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = textContent,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = textColor,
-                                    modifier = Modifier.padding(10.dp)
+                                    when {
+                                        isDownloadingUpdate -> "${(downloadProgress * 100).toInt()}%"
+                                        isUpToDate -> "Up to Date"
+                                        hasUpdate && availableUpdate != null -> "Pull v${availableUpdate!!.versionName}"
+                                        else -> "Check & Pull"
+                                    }
                                 )
                             }
                         }

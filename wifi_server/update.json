@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 12,
-  "versionName": "2.1",
+  "versionCode": 13,
+  "versionName": "2.2",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
-  "apkSize": 19594504,
-  "changeLog": "Tracked apps sorted at top on reopen (stays in place while toggling), app-wise delete in Tracked Apps, and Date Range filter & delete with custom Till Now presets."
+  "apkSize": 19594500,
+  "changeLog": "Redesigned Wi-Fi Auto-Update card matching Dynamic Island style (Check Wi-Fi / Check & Pull / Pull vX.X / Up to Date + progress bar)."
 }
