@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderShared
@@ -91,9 +92,11 @@ fun SettingsScreen(
     var bgReady by remember { mutableStateOf(PermissionUtils.isBackgroundUsageReady(context)) }
     var mediaReadGranted by remember { mutableStateOf(PermissionUtils.hasMediaReadPermission(context)) }
     var allFilesAccess by remember { mutableStateOf(PermissionUtils.hasAllFilesAccess()) }
+    var contactsGranted by remember { mutableStateOf(PermissionUtils.hasContactsPermission(context)) }
 
     var autoSaveEnabled by remember { mutableStateOf(prefs.isAutoSaveMediaEnabled) }
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
+    var trustedContactsOnly by remember { mutableStateOf(prefs.onlyTrustedContactsForMedia) }
 
     var phoneWifiIp by remember { mutableStateOf(com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown") }
     val installedVersion = remember { com.example.notifylog.util.AppUpdateManager.getInstalledVersion(context) }
@@ -113,9 +116,17 @@ fun SettingsScreen(
         bgReady = PermissionUtils.isBackgroundUsageReady(context)
         mediaReadGranted = PermissionUtils.hasMediaReadPermission(context)
         allFilesAccess = PermissionUtils.hasAllFilesAccess()
+        contactsGranted = PermissionUtils.hasContactsPermission(context)
         autoSaveEnabled = prefs.isAutoSaveMediaEnabled
         syncWhatsAppLocal = prefs.isSyncWhatsAppLocalEnabled
+        trustedContactsOnly = prefs.onlyTrustedContactsForMedia
         phoneWifiIp = com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown"
+    }
+
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        refreshState()
     }
 
     val mediaPermLauncher = rememberLauncherForActivityResult(
@@ -197,6 +208,22 @@ fun SettingsScreen(
                         } else {
                             PermissionUtils.requestIgnoreBatteryOptimization(context)
                         }
+                    }
+                )
+            }
+
+            item {
+                PermissionStatusCard(
+                    icon = Icons.Default.Contacts,
+                    title = "Contacts Permission (Verify Senders)",
+                    statusText = if (contactsGranted) {
+                        "Granted — Media only allowed from saved numbers/contacts"
+                    } else {
+                        "Tap to grant — Required to verify saved contacts vs unknown businesses"
+                    },
+                    isHealthy = contactsGranted,
+                    onClick = {
+                        contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
                     }
                 )
             }
@@ -303,6 +330,43 @@ fun SettingsScreen(
                                 onCheckedChange = { enabled ->
                                     prefs.isSyncWhatsAppLocalEnabled = enabled
                                     syncWhatsAppLocal = enabled
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Contacts,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Saved Contacts Only for Media",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Block media/files from unknown numbers and unsaved WhatsApp Business accounts unless saved in Contacts.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = trustedContactsOnly,
+                                onCheckedChange = { enabled ->
+                                    prefs.onlyTrustedContactsForMedia = enabled
+                                    trustedContactsOnly = enabled
+                                    if (enabled && !contactsGranted) {
+                                        contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                    }
                                 }
                             )
                         }

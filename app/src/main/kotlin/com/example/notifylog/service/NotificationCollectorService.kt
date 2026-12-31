@@ -12,6 +12,7 @@ import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.data.prefs.AppPreferences
 import com.example.notifylog.data.repository.NotificationRepository
 import com.example.notifylog.util.AppIconUtils
+import com.example.notifylog.util.ContactTrustUtils
 import com.example.notifylog.util.ExtractedMedia
 import com.example.notifylog.util.MediaExtractor
 import com.example.notifylog.util.MediaStorageUtils
@@ -186,7 +187,8 @@ class NotificationCollectorService : NotificationListenerService() {
                 val rawMsgText = bundle.getCharSequence("text")?.toString().orEmpty()
                 val msgText = stripDirectionalMarks(rawMsgText)
                 val msgTime = bundle.getLong("time", 0L).takeIf { it > 0L } ?: sbnPostTime
-                val msgSender = extractSenderFromBundle(bundle)?.let { normalizeChatTitle(it) }
+                val (msgSenderRaw, msgPersonUri) = extractSenderFromBundle(bundle)
+                val msgSender = msgSenderRaw?.let { normalizeChatTitle(it) }
 
                 val (inlineSender, bodyWithoutSender) = splitSenderAndBody(msgText)
                 val resolvedSender = msgSender?.takeIf { it.isNotBlank() } ?: inlineSender
@@ -202,24 +204,35 @@ class NotificationCollectorService : NotificationListenerService() {
                     else -> packageName
                 }
 
-                // First extract per-message URI (photo / animated webp sticker / gif / video / voice note / pdf)
-                var extracted = MediaExtractor.extractFromMessageBundle(
+                val isTrustedSender = ContactTrustUtils.isSenderTrustedForMedia(
                     context = applicationContext,
-                    bundle = bundle,
-                    packageName = packageName,
-                    messageText = resolvedText
+                    title = displayTitle,
+                    senderHint = resolvedSender,
+                    isGroup = isGroup,
+                    personUri = msgPersonUri
                 )
-                // Only on the newest bundle check notification-level BigPicture (never avatars)
-                if (extracted.mediaUri == null && index == totalCount - 1) {
-                    val pic = MediaExtractor.extractFromNotification(
+
+                var extracted = if (isTrustedSender) {
+                    var bundleMedia = MediaExtractor.extractFromMessageBundle(
                         context = applicationContext,
-                        notification = notification,
+                        bundle = bundle,
                         packageName = packageName,
-                        text = resolvedText
+                        messageText = resolvedText
                     )
-                    if (pic.mediaUri != null) {
-                        extracted = pic
+                    if (bundleMedia.mediaUri == null && index == totalCount - 1) {
+                        val pic = MediaExtractor.extractFromNotification(
+                            context = applicationContext,
+                            notification = notification,
+                            packageName = packageName,
+                            text = resolvedText
+                        )
+                        if (pic.mediaUri != null) {
+                            bundleMedia = pic
+                        }
                     }
+                    bundleMedia
+                } else {
+                    MediaExtractor.parseMediaHintFromText(resolvedText)
                 }
 
                 if (msgText.isNotBlank() || extracted.mediaUri != null) {
@@ -229,6 +242,8 @@ class NotificationCollectorService : NotificationListenerService() {
                             text = resolvedText.ifBlank { msgText },
                             senderHint = resolvedSender,
                             groupTitle = cleanConvTitle,
+                            personUri = msgPersonUri,
+                            isTrustedForMedia = isTrustedSender,
                             timestamp = msgTime,
                             isGroup = isGroup,
                             isDeleted = isDeletedMessageText(msgText),
@@ -255,6 +270,12 @@ class NotificationCollectorService : NotificationListenerService() {
                         cleanTitle.isNotBlank() -> cleanTitle
                         else -> packageName
                     }
+                    val isTrustedSender = ContactTrustUtils.isSenderTrustedForMedia(
+                        context = applicationContext,
+                        title = entryTitle,
+                        senderHint = resolvedSender,
+                        isGroup = isGroup || (atParts?.size == 2)
+                    )
                     val extracted = MediaExtractor.parseMediaHintFromText(lineBody)
                     pendingEntries.add(
                         ParsedEntry(
@@ -262,6 +283,8 @@ class NotificationCollectorService : NotificationListenerService() {
                             text = lineBody,
                             senderHint = resolvedSender,
                             groupTitle = resolvedGroup,
+                            personUri = null,
+                            isTrustedForMedia = isTrustedSender,
                             timestamp = sbnPostTime + idx,
                             isGroup = isGroup || (atParts?.size == 2),
                             isDeleted = isDeletedMessageText(lineBody),
@@ -284,12 +307,22 @@ class NotificationCollectorService : NotificationListenerService() {
                 cleanTitle.isNotBlank() -> cleanTitle
                 else -> ""
             }
-            val extracted = MediaExtractor.extractFromNotification(
+            val isTrustedSender = ContactTrustUtils.isSenderTrustedForMedia(
                 context = applicationContext,
-                notification = notification,
-                packageName = packageName,
-                text = fallbackText
+                title = displayTitle,
+                senderHint = inlineSender,
+                isGroup = isGroup
             )
+            val extracted = if (isTrustedSender) {
+                MediaExtractor.extractFromNotification(
+                    context = applicationContext,
+                    notification = notification,
+                    packageName = packageName,
+                    text = fallbackText
+                )
+            } else {
+                MediaExtractor.parseMediaHintFromText(fallbackText)
+            }
             if (displayTitle.isNotBlank() || fallbackText.isNotBlank() || extracted.mediaUri != null) {
                 pendingEntries.add(
                     ParsedEntry(
@@ -297,6 +330,8 @@ class NotificationCollectorService : NotificationListenerService() {
                         text = if (inlineSender != null && cleanBody.isNotBlank()) cleanBody else fallbackText,
                         senderHint = inlineSender,
                         groupTitle = cleanConvTitle,
+                        personUri = null,
+                        isTrustedForMedia = isTrustedSender,
                         timestamp = sbnPostTime,
                         isGroup = isGroup,
                         isDeleted = isDeletedMessageText(fallbackText),
@@ -353,7 +388,7 @@ class NotificationCollectorService : NotificationListenerService() {
                         entry.text,
                         entry.media.mediaMimeType
                     )
-                    if (entry.media.mediaUri != null && prefs.isAutoSaveMediaEnabled && !isRisky) {
+                    if (entry.isTrustedForMedia && entry.media.mediaUri != null && prefs.isAutoSaveMediaEnabled && !isRisky) {
                         autoSaved = MediaStorageUtils.saveFileToDevice(
                             context = applicationContext,
                             filePath = entry.media.mediaUri,
@@ -416,21 +451,30 @@ class NotificationCollectorService : NotificationListenerService() {
     }
 
     @Suppress("DEPRECATION")
-    private fun extractSenderFromBundle(bundle: Bundle): String? {
+    private fun extractSenderFromBundle(bundle: Bundle): Pair<String?, String?> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 bundle.getParcelable("sender_person", Person::class.java)
             } else {
                 bundle.getParcelable("sender_person") as? Person
             }
-            val personName = person?.name?.toString()?.trim()
-            if (!personName.isNullOrBlank()) return personName
+            if (person != null) {
+                val personName = person.name?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                val personUri = person.uri?.toString()?.trim()?.takeIf { it.isNotBlank() }
+                if (personName != null || personUri != null) {
+                    return personName to personUri
+                }
+            }
         }
         val personBundle = bundle.getBundle("sender_person")
-        val bundleName = personBundle?.getCharSequence("name")?.toString()?.trim()
-        if (!bundleName.isNullOrBlank()) return bundleName
+        val bundleName = personBundle?.getCharSequence("name")?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val bundleUri = personBundle?.getString("uri")?.trim()?.takeIf { it.isNotBlank() }
+        if (bundleName != null || bundleUri != null) {
+            return bundleName to bundleUri
+        }
 
-        return bundle.getCharSequence("sender")?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        val sender = bundle.getCharSequence("sender")?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        return sender to null
     }
 
     private fun buildDeepMetadataSubText(
@@ -469,6 +513,8 @@ class NotificationCollectorService : NotificationListenerService() {
         val text: String,
         val senderHint: String?,
         val groupTitle: String?,
+        val personUri: String?,
+        val isTrustedForMedia: Boolean,
         val timestamp: Long,
         val isGroup: Boolean,
         val isDeleted: Boolean,

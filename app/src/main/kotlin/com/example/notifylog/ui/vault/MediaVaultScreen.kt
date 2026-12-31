@@ -84,6 +84,7 @@ import com.example.notifylog.ui.components.FullscreenMediaViewerDialog
 import com.example.notifylog.ui.components.InlineAudioPlayerBar
 import com.example.notifylog.ui.components.MediaTypeBadge
 import com.example.notifylog.ui.components.NotificationDetailDialog
+import com.example.notifylog.util.ContactTrustUtils
 import com.example.notifylog.util.DateUtils
 import com.example.notifylog.util.MediaStorageUtils
 import com.example.notifylog.util.PermissionUtils
@@ -200,6 +201,14 @@ class MediaVaultViewModel(private val context: Context) : ViewModel() {
     }
 
     fun linkWhatsAppMedia(item: NotificationItem) {
+        if (!ContactTrustUtils.isSenderTrustedForMedia(context, item.title, isGroup = item.isGroup)) {
+            Toast.makeText(
+                context,
+                "Blocked: '${item.title}' is not a saved Contact.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (!PermissionUtils.hasMediaReadPermission(context)) {
             Toast.makeText(
                 context,
@@ -263,6 +272,7 @@ class MediaVaultViewModel(private val context: Context) : ViewModel() {
             _uiState.update { it.copy(isScanningWhatsApp = true) }
             val items = _uiState.value.items.filter {
                 it.packageName.contains("whatsapp", ignoreCase = true) &&
+                    ContactTrustUtils.isSenderTrustedForMedia(context, it.title, isGroup = it.isGroup) &&
                     (it.mediaUri == null || it.mediaUri.endsWith(".jpg") && it.mediaType in listOf("video", "document", "sticker"))
             }
             var linkedCount = 0

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.data.prefs.AppPreferences
 import com.example.notifylog.data.repository.NotificationRepository
+import com.example.notifylog.util.ContactTrustUtils
 import com.example.notifylog.util.MediaStorageUtils
 import com.example.notifylog.util.MessageClassifier
 import com.example.notifylog.util.MessageKind
@@ -255,6 +256,14 @@ class HomeViewModel(private val context: Context) : ViewModel() {
     }
 
     fun linkWhatsAppMedia(item: NotificationItem) {
+        if (!ContactTrustUtils.isSenderTrustedForMedia(context, item.title, isGroup = item.isGroup)) {
+            Toast.makeText(
+                context,
+                "Blocked: '${item.title}' is not a saved Contact.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         if (!PermissionUtils.hasMediaReadPermission(context)) {
             Toast.makeText(
                 context,

@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 9,
-  "versionName": "1.8",
+  "versionCode": 10,
+  "versionName": "1.9",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
-  "apkSize": 19545288,
-  "changeLog": "Highlighted Replied to You badge, quoted Replying To & preceding chat context in detail dialog, and dedicated Links filter button + clickable links."
+  "apkSize": 19545312,
+  "changeLog": "Added Contacts-only media safeguard: blocks downloading/copying/linking files from unknown numbers and unsaved WhatsApp Business accounts unless saved in your Contacts."
 }
