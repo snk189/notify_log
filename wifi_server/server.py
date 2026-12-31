@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 5,
-        "versionName": "1.4",
+        "versionCode": 6,
+        "versionName": "1.5",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Fixed TopAppBar wrapping/layout mismatch, filtered noise download progress, enabled in-app Wi-Fi auto-updates."
+        "changeLog": "Distinct colors for Reactions, Replies & Messages; TopAppBar overlap fix; WhatsApp 1:1 notification deduplication; Remove Duplicates button with deleted count; improved MediaStore & Private/ folder media linking."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 5,
-                "versionName": "1.4"
+                "versionCode": 6,
+                "versionName": "1.5"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))

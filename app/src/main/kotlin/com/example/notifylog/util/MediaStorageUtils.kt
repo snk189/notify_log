@@ -244,7 +244,7 @@ object MediaStorageUtils {
 
         val targetName = item.mediaName?.takeIf { it.contains('.') }
         var bestFile: File? = null
-        var bestDelta = 60_000L // within 60s of notification
+        var bestDelta = 600_000L // within 10 minutes of notification
 
         for (waRoot in waRoots) {
             for (sub in subDirs) {
@@ -255,7 +255,8 @@ object MediaStorageUtils {
                 dir.listFiles()?.forEach { f ->
                     if (f.isFile && !f.name.startsWith(".")) {
                         filesToScan.add(f)
-                    } else if (f.isDirectory && sub == "WhatsApp Voice Notes") {
+                    } else if (f.isDirectory && !f.name.equals("Sent", ignoreCase = true)) {
+                        // Scan Private/ and Voice Notes date subfolders
                         f.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.let { filesToScan.addAll(it) }
                     }
                 }
@@ -270,6 +271,66 @@ object MediaStorageUtils {
                         bestFile = f
                     }
                 }
+            }
+        }
+        if (bestFile != null) return bestFile
+
+        // Scoped Storage fallback: query MediaStore for WhatsApp media matching filename or timestamp
+        return findViaMediaStore(context, item, targetName, bestDelta)
+    }
+
+    private fun findViaMediaStore(
+        context: Context,
+        item: NotificationItem,
+        targetName: String?,
+        maxDeltaMs: Long
+    ): File? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val uris = when (item.mediaType) {
+            "video" -> listOf(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            "audio" -> listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+            "document" -> listOf(MediaStore.Downloads.EXTERNAL_CONTENT_URI, MediaStore.Files.getContentUri("external"))
+            else -> listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        }
+        val projection = arrayOf(
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATA,
+            MediaStore.MediaColumns.DATE_MODIFIED
+        )
+        var bestFile: File? = null
+        var bestDelta = maxDeltaMs
+
+        for (uri in uris) {
+            try {
+                context.contentResolver.query(
+                    uri,
+                    projection,
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                    arrayOf("%WhatsApp%"),
+                    "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    val modIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    var checked = 0
+                    while (cursor.moveToNext() && checked < 60) {
+                        checked++
+                        val name = if (nameIdx != -1) cursor.getString(nameIdx) else null
+                        val path = if (dataIdx != -1) cursor.getString(dataIdx) else null
+                        val modSec = if (modIdx != -1) cursor.getLong(modIdx) else 0L
+                        val file = path?.let { File(it) }?.takeIf { it.exists() && it.canRead() } ?: continue
+
+                        if (targetName != null && name.equals(targetName, ignoreCase = true)) {
+                            return file
+                        }
+                        val delta = abs(modSec * 1000L - item.timestamp)
+                        if (delta < bestDelta) {
+                            bestDelta = delta
+                            bestFile = file
+                        }
+                    }
+                }
+            } catch (_: Exception) {
             }
         }
         return bestFile

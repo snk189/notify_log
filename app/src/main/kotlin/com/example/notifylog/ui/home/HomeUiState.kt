@@ -2,6 +2,7 @@ package com.example.notifylog.ui.home
 
 import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.data.model.TrackedApp
+import com.example.notifylog.util.MessageKind
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -22,5 +23,8 @@ data class HomeUiState(
     val mediaTypeFilter: String? = null, // null | "photo" | "sticker" | "video" | "audio" | "document"
     val deletedOnlyFilter: Boolean = false,
     val bookmarkedOnlyFilter: Boolean = false,
+    val messageKindFilter: MessageKind? = null,
+    val isCleaningDuplicates: Boolean = false,
+    val duplicateCleanupResult: String? = null,
     val previewMediaItem: NotificationItem? = null
 )

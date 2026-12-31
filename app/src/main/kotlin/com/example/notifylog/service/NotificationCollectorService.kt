@@ -178,7 +178,7 @@ class NotificationCollectorService : NotificationListenerService() {
             ?.mapNotNull { it as? Bundle } ?: emptyList()
         val currentBundles = MediaExtractor.getParcelableArrayCompat(extras, NotificationCompat.EXTRA_MESSAGES)
             ?.mapNotNull { it as? Bundle } ?: emptyList()
-        val allMessageBundles = historicBundles + currentBundles
+        val allMessageBundles = if (currentBundles.isNotEmpty()) currentBundles else historicBundles
 
         if (allMessageBundles.isNotEmpty()) {
             val totalCount = allMessageBundles.size
@@ -238,13 +238,20 @@ class NotificationCollectorService : NotificationListenerService() {
                 }
             }
         } else if (isGroupSummary && charSequenceLines.isNotEmpty()) {
-            // Unwrap individual summary lines (e.g., "Rahul: Hi") so bundled group summaries never drop a message
+            // Unwrap individual summary lines (e.g., "Rahul: Hi" or "Alice @ Family: Hi")
             charSequenceLines.forEachIndexed { idx, line ->
                 if (!isAggregateSummaryText(line)) {
-                    val (lineSender, lineBody) = splitSenderAndBody(line)
+                    val (lineSenderRaw, lineBody) = splitSenderAndBody(line)
+                    val atParts = lineSenderRaw?.split(" @ ", limit = 2)
+                    val resolvedSender = if (atParts != null && atParts.size == 2) atParts[0].trim() else lineSenderRaw
+                    val resolvedGroup = if (atParts != null && atParts.size == 2) atParts[1].trim() else cleanConvTitle
+
                     val entryTitle = when {
-                        !cleanConvTitle.isNullOrBlank() && lineSender != null -> "$cleanConvTitle • $lineSender"
-                        lineSender != null -> lineSender
+                        !resolvedGroup.isNullOrBlank() && !resolvedSender.isNullOrBlank() &&
+                            !resolvedSender.equals(resolvedGroup, ignoreCase = true) ->
+                            "$resolvedGroup • $resolvedSender"
+                        !resolvedGroup.isNullOrBlank() -> resolvedGroup
+                        !resolvedSender.isNullOrBlank() -> resolvedSender
                         cleanTitle.isNotBlank() -> cleanTitle
                         else -> packageName
                     }
@@ -253,10 +260,10 @@ class NotificationCollectorService : NotificationListenerService() {
                         ParsedEntry(
                             title = entryTitle,
                             text = lineBody,
-                            senderHint = lineSender,
-                            groupTitle = cleanConvTitle ?: if (lineSender != null && lineSender.contains("@")) lineSender else null,
+                            senderHint = resolvedSender,
+                            groupTitle = resolvedGroup,
                             timestamp = sbnPostTime + idx,
-                            isGroup = isGroup || (lineSender?.contains("@") == true),
+                            isGroup = isGroup || (atParts?.size == 2),
                             isDeleted = isDeletedMessageText(lineBody),
                             media = extracted
                         )
@@ -335,7 +342,7 @@ class NotificationCollectorService : NotificationListenerService() {
                         continue
                     }
 
-                    val memKey = "MSG|$packageName|$effectiveTitle|${entry.text}|${entry.timestamp}|${entry.media.mediaType ?: ""}"
+                    val memKey = "MSG|$packageName|$effectiveTitle|${entry.text}|${entry.media.mediaUri != null}"
                     if (!shouldProcessMemoryDedup(memKey)) {
                         continue
                     }
@@ -374,7 +381,11 @@ class NotificationCollectorService : NotificationListenerService() {
                         isSavedToDevice = autoSaved
                     )
 
-                    val insertedId = repository.saveNotificationIfUnique(item)
+                    val insertedId = repository.saveNotificationIfUnique(
+                        item = item,
+                        senderHint = entry.senderHint,
+                        groupTitle = entry.groupTitle
+                    )
                     if (insertedId > 0) {
                         Log.d(TAG, "Captured #$insertedId: $appName | $effectiveTitle | type=${entry.media.mediaType}")
                     }

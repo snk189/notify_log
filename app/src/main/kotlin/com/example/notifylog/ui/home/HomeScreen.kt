@@ -18,13 +18,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
@@ -62,8 +65,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,6 +79,7 @@ import com.example.notifylog.ui.components.NotificationCard
 import com.example.notifylog.ui.components.NotificationDetailDialog
 import com.example.notifylog.ui.components.PermissionBanner
 import com.example.notifylog.util.MediaStorageUtils
+import com.example.notifylog.util.MessageKind
 import com.example.notifylog.util.PermissionUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,20 +116,20 @@ fun HomeScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 title = {
-                    Column {
+                    Column(modifier = Modifier.padding(end = 6.dp)) {
                         Text(
                             text = "NotifyLog",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${uiState.totalCount} logs • ${uiState.mediaCount} media • ${uiState.deletedCount} deleted",
+                            text = "${uiState.totalCount} logs • ${uiState.mediaCount} media • ${uiState.deletedCount} del",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -173,6 +179,14 @@ fun HomeScreen(
                         ) {
                             if (uiState.notifications.isNotEmpty()) {
                                 DropdownMenuItem(
+                                    text = { Text("Remove Duplicates") },
+                                    leadingIcon = { Icon(Icons.Default.CleaningServices, contentDescription = null) },
+                                    onClick = {
+                                        viewModel.removeDuplicates()
+                                        showMenu = false
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Export Logs (.txt)") },
                                     leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
                                     onClick = {
@@ -208,6 +222,38 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            uiState.duplicateCleanupResult?.let { resultText ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = resultText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { viewModel.dismissDuplicateCleanupResult() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
             if (!uiState.isNotificationAccessGranted) {
                 PermissionBanner(
                     title = "Notification Access Required",
@@ -338,6 +384,34 @@ fun HomeScreen(
                         Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     label = { Text("Starred") }
+                )
+
+                FilterChip(
+                    selected = uiState.messageKindFilter == MessageKind.REACTION,
+                    onClick = { viewModel.selectMessageKindFilter(MessageKind.REACTION) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Reactions") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFB366FF).copy(alpha = 0.25f),
+                        selectedLabelColor = Color(0xFFD5A6FF),
+                        selectedLeadingIconColor = Color(0xFFD5A6FF)
+                    )
+                )
+
+                FilterChip(
+                    selected = uiState.messageKindFilter == MessageKind.REPLY,
+                    onClick = { viewModel.selectMessageKindFilter(MessageKind.REPLY) },
+                    leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Replies") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF00BFA5).copy(alpha = 0.25f),
+                        selectedLabelColor = Color(0xFF64FFDA),
+                        selectedLeadingIconColor = Color(0xFF64FFDA)
+                    )
                 )
 
                 FilterChip(

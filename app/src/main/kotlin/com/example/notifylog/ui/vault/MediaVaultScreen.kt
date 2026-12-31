@@ -322,20 +322,20 @@ fun MediaVaultScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 title = {
-                    Column {
+                    Column(modifier = Modifier.padding(end = 6.dp)) {
                         Text(
                             text = "Media Vault",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${uiState.items.size} captured files & attachments",
+                            text = "${uiState.items.size} captured files",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },

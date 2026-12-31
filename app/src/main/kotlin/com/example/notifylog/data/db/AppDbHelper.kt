@@ -141,26 +141,156 @@ class AppDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, n
         return db.insert(TABLE_NOTIFICATIONS, null, values)
     }
 
-    fun hasDuplicateMessage(
+    data class DuplicateMatch(
+        val id: Long,
+        val hasMediaUri: Boolean
+    )
+
+    fun findRecentDuplicate(
         packageName: String,
         title: String,
         text: String,
-        timestamp: Long
-    ): Boolean {
+        timestamp: Long,
+        senderHint: String? = null,
+        groupTitle: String? = null
+    ): DuplicateMatch? {
         val db = readableDatabase
+        // 1. Exact (package, title, text) within 60 seconds (handles MessagingStyle bundle re-posts & updates)
         db.query(
             TABLE_NOTIFICATIONS,
-            arrayOf(COL_ID),
-            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_TEXT = ? AND ABS($COL_TIMESTAMP - ?) < 1500",
+            arrayOf(COL_ID, COL_MEDIA_URI),
+            "$COL_PACKAGE_NAME = ? AND $COL_TITLE = ? AND $COL_TEXT = ? AND ABS($COL_TIMESTAMP - ?) <= 60000",
             arrayOf(packageName, title, text, timestamp.toString()),
             null,
             null,
-            null,
+            "$COL_ID DESC",
             "1"
         ).use { cursor ->
-            return cursor.moveToFirst()
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(0)
+                val uri = cursor.getString(1)
+                return DuplicateMatch(id, !uri.isNullOrBlank())
+            }
         }
+
+        // 2. Non-blank text posted within 12 seconds under normalized group/sender title variants
+        if (text.isNotBlank()) {
+            db.query(
+                TABLE_NOTIFICATIONS,
+                arrayOf(COL_ID, COL_TITLE, COL_GROUP_TITLE, COL_MEDIA_URI),
+                "$COL_PACKAGE_NAME = ? AND $COL_TEXT = ? AND ABS($COL_TIMESTAMP - ?) <= 12000",
+                arrayOf(packageName, text, timestamp.toString()),
+                null,
+                null,
+                "$COL_ID DESC",
+                "5"
+            ).use { cursor ->
+                val normTitle = title.lowercase().trim()
+                val normSender = senderHint?.lowercase()?.trim()
+                val normGroup = groupTitle?.lowercase()?.trim()
+                while (cursor.moveToNext()) {
+                    val existingId = cursor.getLong(0)
+                    val existingTitle = cursor.getString(1)?.lowercase()?.trim().orEmpty()
+                    val existingGroup = cursor.getString(2)?.lowercase()?.trim().orEmpty()
+                    val existingUri = cursor.getString(3)
+
+                    val titlesRelated = existingTitle == normTitle ||
+                        existingTitle.contains(normTitle) ||
+                        normTitle.contains(existingTitle) ||
+                        (normSender != null && existingTitle.contains(normSender)) ||
+                        (normGroup != null && (existingGroup == normGroup || existingTitle.contains(normGroup)))
+
+                    if (titlesRelated) {
+                        return DuplicateMatch(existingId, !existingUri.isNullOrBlank())
+                    }
+                }
+            }
+        }
+        return null
     }
+
+    /**
+     * Deletes duplicate notification rows in the database (same package, text, and compatible title within 60s),
+     * preferring to keep the row with media, deleted flag, bookmark, or earliest capture.
+     * Returns the exact count of deleted rows.
+     */
+    fun deleteDuplicateNotifications(): Int {
+        val db = writableDatabase
+        val toDeleteIds = mutableListOf<Long>()
+        val seenByPackageAndText = HashMap<String, MutableList<DedupRow>>()
+
+        db.query(
+            TABLE_NOTIFICATIONS,
+            arrayOf(COL_ID, COL_PACKAGE_NAME, COL_TITLE, COL_TEXT, COL_TIMESTAMP, COL_MEDIA_URI, COL_IS_DELETED, COL_IS_BOOKMARKED),
+            null,
+            null,
+            null,
+            null,
+            "$COL_TIMESTAMP ASC, $COL_ID ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val pkg = cursor.getString(1) ?: ""
+                val title = cursor.getString(2)?.trim() ?: ""
+                val text = cursor.getString(3)?.trim() ?: ""
+                val ts = cursor.getLong(4)
+                val hasMedia = !cursor.getString(5).isNullOrBlank()
+                val isDeleted = cursor.getInt(6) == 1
+                val isBookmarked = cursor.getInt(7) == 1
+
+                val key = "$pkg|$text"
+                val bucket = seenByPackageAndText.getOrPut(key) { mutableListOf() }
+                val matchIndex = bucket.indexOfFirst { existing ->
+                    val timeClose = kotlin.math.abs(existing.timestamp - ts) <= 60_000L
+                    if (!timeClose) return@indexOfFirst false
+                    val a = existing.title.lowercase()
+                    val b = title.lowercase()
+                    a == b || a.contains(b) || b.contains(a)
+                }
+
+                val current = DedupRow(id, title, ts, hasMedia, isDeleted, isBookmarked)
+                if (matchIndex == -1) {
+                    bucket.add(current)
+                } else {
+                    val kept = bucket[matchIndex]
+                    // Keep the richer row (bookmarked > media > deleted > longer/more specific title > earlier)
+                    val currentScore = (if (isBookmarked) 8 else 0) + (if (hasMedia) 4 else 0) + (if (isDeleted) 2 else 0) + (if (title.length > kept.title.length) 1 else 0)
+                    val keptScore = (if (kept.isBookmarked) 8 else 0) + (if (kept.hasMedia) 4 else 0) + (if (kept.isDeleted) 2 else 0)
+                    if (currentScore > keptScore) {
+                        toDeleteIds.add(kept.id)
+                        bucket[matchIndex] = current
+                    } else {
+                        toDeleteIds.add(current.id)
+                    }
+                }
+            }
+        }
+
+        if (toDeleteIds.isEmpty()) return 0
+
+        db.beginTransaction()
+        try {
+            // Delete in batches of 400 to stay well under SQLite variable limit
+            for (chunk in toDeleteIds.chunked(400)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = chunk.map { it.toString() }.toTypedArray()
+                db.delete(TABLE_NOTIFICATIONS, "$COL_ID IN ($placeholders)", args)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return toDeleteIds.size
+    }
+
+    private data class DedupRow(
+        val id: Long,
+        val title: String,
+        val timestamp: Long,
+        val hasMedia: Boolean,
+        val isDeleted: Boolean,
+        val isBookmarked: Boolean
+    )
 
     fun hasRecentDeletedRecord(
         packageName: String,

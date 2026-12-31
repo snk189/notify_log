@@ -51,6 +51,8 @@ import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.util.DateUtils
 import com.example.notifylog.util.MediaExtractor
 import com.example.notifylog.util.MediaStorageUtils
+import com.example.notifylog.util.MessageClassifier
+import com.example.notifylog.util.MessageKind
 import java.io.File
 
 @Composable
@@ -71,26 +73,34 @@ fun NotificationCard(
     val isRisky = remember(item.mediaName, item.text) {
         MediaExtractor.isRiskyDocument(item.mediaName, item.text)
     }
+    val messageKind = remember(item.text, item.subText, item.isDeletedMessage) {
+        MessageClassifier.classify(item)
+    }
+
+    val reactionAccent = Color(0xFFB366FF)
+    val replyAccent = Color(0xFF00BFA5)
+
+    val cardBorder = when (messageKind) {
+        MessageKind.DELETED -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
+        MessageKind.REACTION -> BorderStroke(1.dp, reactionAccent.copy(alpha = 0.65f))
+        MessageKind.REPLY -> BorderStroke(1.dp, replyAccent.copy(alpha = 0.65f))
+        MessageKind.MESSAGE -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    }
+
+    val cardContainerColor = when (messageKind) {
+        MessageKind.DELETED -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+        MessageKind.REACTION -> reactionAccent.copy(alpha = 0.12f)
+        MessageKind.REPLY -> replyAccent.copy(alpha = 0.12f)
+        MessageKind.MESSAGE -> MaterialTheme.colorScheme.surfaceContainer
+    }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        border = if (item.isDeletedMessage) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.error)
-        } else {
-            null
-        },
-        colors = if (item.isDeletedMessage) {
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
-            )
-        } else {
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            )
-        },
+        border = cardBorder,
+        colors = CardDefaults.cardColors(containerColor = cardContainerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = if (item.isDeletedMessage) 3.dp else 1.dp)
     ) {
         if (item.isDeletedMessage) {
@@ -166,6 +176,32 @@ fun NotificationCard(
                                     text = "Deleted in chat",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (messageKind == MessageKind.REACTION) {
+                            Surface(
+                                color = reactionAccent.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Reaction",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = reactionAccent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (messageKind == MessageKind.REPLY) {
+                            Surface(
+                                color = replyAccent.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Reply",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = replyAccent,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )

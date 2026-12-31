@@ -8,6 +8,8 @@ import com.example.notifylog.data.model.NotificationItem
 import com.example.notifylog.data.prefs.AppPreferences
 import com.example.notifylog.data.repository.NotificationRepository
 import com.example.notifylog.util.MediaStorageUtils
+import com.example.notifylog.util.MessageClassifier
+import com.example.notifylog.util.MessageKind
 import com.example.notifylog.util.PermissionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,15 +90,20 @@ class HomeViewModel(private val context: Context) : ViewModel() {
             val state = _uiState.value
             val query = state.searchQuery.ifBlank { null }
 
-            val notifs = repository.getNotifications(
+            val fetched = repository.getNotifications(
                 packageName = state.selectedAppFilter,
                 query = query,
-                limit = 250,
+                limit = if (state.messageKindFilter != null) 500 else 250,
                 mediaOnly = state.mediaOnlyFilter || state.mediaTypeFilter != null,
                 mediaTypeFilter = state.mediaTypeFilter,
                 deletedOnly = state.deletedOnlyFilter,
                 bookmarkedOnly = state.bookmarkedOnlyFilter
             )
+            val notifs = if (state.messageKindFilter != null) {
+                fetched.filter { MessageClassifier.classify(it) == state.messageKindFilter }
+            } else {
+                fetched
+            }
             val total = repository.getTotalNotificationCount()
             val mediaCount = repository.getNotifications(mediaOnly = true, limit = 500).size
             val deletedCount = repository.getNotifications(deletedOnly = true, limit = 500).size
@@ -170,6 +177,40 @@ class HomeViewModel(private val context: Context) : ViewModel() {
     fun toggleBookmarkedOnlyFilter() {
         _uiState.update { it.copy(bookmarkedOnlyFilter = !it.bookmarkedOnlyFilter) }
         loadData()
+    }
+
+    fun selectMessageKindFilter(kind: MessageKind?) {
+        _uiState.update {
+            val next = if (it.messageKindFilter == kind) null else kind
+            it.copy(messageKindFilter = next)
+        }
+        loadData()
+    }
+
+    fun removeDuplicates() {
+        if (_uiState.value.isCleaningDuplicates) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleaningDuplicates = true) }
+            val deletedCount = repository.removeDuplicates()
+            val msg = if (deletedCount > 0) {
+                "Deleted $deletedCount duplicate notification${if (deletedCount == 1) "" else "s"}."
+            } else {
+                "No duplicate notifications found."
+            }
+            _uiState.update {
+                it.copy(
+                    isCleaningDuplicates = false,
+                    duplicateCleanupResult = msg
+                )
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            loadData(silent = true)
+            loadFilterApps()
+        }
+    }
+
+    fun dismissDuplicateCleanupResult() {
+        _uiState.update { it.copy(duplicateCleanupResult = null) }
     }
 
     fun selectNotification(item: NotificationItem?) {

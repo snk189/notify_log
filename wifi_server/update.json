@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 5,
-  "versionName": "1.4",
+  "versionCode": 6,
+  "versionName": "1.5",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
-  "apkSize": 19496132,
-  "changeLog": "Fixed TopAppBar wrapping/layout mismatch, filtered noise download progress, enabled in-app Wi-Fi auto-updates."
+  "apkSize": 19528900,
+  "changeLog": "Distinct colors for Reactions, Replies & Messages; TopAppBar overlap fix; WhatsApp 1:1 notification deduplication; Remove Duplicates button with deleted count; improved MediaStore & Private/ folder media linking."
 }

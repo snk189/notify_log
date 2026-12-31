@@ -11,11 +11,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class NotificationRepository private constructor(private val context: Context) {
 
     private val dbHelper = AppDbHelper.getInstance(context)
+    private val writeMutex = Mutex()
 
     private val _changes = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val changes: SharedFlow<Unit> = _changes.asSharedFlow()
@@ -41,13 +44,48 @@ class NotificationRepository private constructor(private val context: Context) {
         id
     }
 
-    suspend fun saveNotificationIfUnique(item: NotificationItem): Long = withContext(Dispatchers.IO) {
-        if (dbHelper.hasDuplicateMessage(item.packageName, item.title, item.text, item.timestamp)) {
-            return@withContext -1L
+    suspend fun saveNotificationIfUnique(
+        item: NotificationItem,
+        senderHint: String? = null,
+        groupTitle: String? = null
+    ): Long = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val existing = dbHelper.findRecentDuplicate(
+                packageName = item.packageName,
+                title = item.title,
+                text = item.text,
+                timestamp = item.timestamp,
+                senderHint = senderHint,
+                groupTitle = groupTitle
+            )
+            if (existing != null) {
+                if (!existing.hasMediaUri && !item.mediaUri.isNullOrBlank()) {
+                    dbHelper.updateMediaAttachment(
+                        id = existing.id,
+                        mediaUri = item.mediaUri,
+                        mediaType = item.mediaType,
+                        mediaMimeType = item.mediaMimeType,
+                        mediaName = item.mediaName
+                    )
+                    if (item.isSavedToDevice) {
+                        dbHelper.markSavedToDevice(existing.id)
+                    }
+                    notifyChanged()
+                }
+                return@withLock -1L
+            }
+            val id = dbHelper.insertNotification(item)
+            if (id > 0) notifyChanged()
+            id
         }
-        val id = dbHelper.insertNotification(item)
-        if (id > 0) notifyChanged()
-        id
+    }
+
+    suspend fun removeDuplicates(): Int = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val removed = dbHelper.deleteDuplicateNotifications()
+            if (removed > 0) notifyChanged()
+            removed
+        }
     }
 
     suspend fun markMessageDeletedOrInsert(
@@ -55,23 +93,24 @@ class NotificationRepository private constructor(private val context: Context) {
         senderHint: String? = null,
         groupTitle: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val updated = dbHelper.markLatestMatchingAsDeleted(
-            packageName = fallbackItem.packageName,
-            title = fallbackItem.title,
-            senderHint = senderHint,
-            groupTitle = groupTitle
-        )
-        if (updated) {
-            notifyChanged()
-            return@withContext true
+        writeMutex.withLock {
+            val updated = dbHelper.markLatestMatchingAsDeleted(
+                packageName = fallbackItem.packageName,
+                title = fallbackItem.title,
+                senderHint = senderHint,
+                groupTitle = groupTitle
+            )
+            if (updated) {
+                notifyChanged()
+                return@withLock true
+            }
+            if (!dbHelper.hasRecentDeletedRecord(fallbackItem.packageName, fallbackItem.title, fallbackItem.timestamp)) {
+                dbHelper.insertNotification(fallbackItem.copy(isDeletedMessage = true))
+                notifyChanged()
+                return@withLock true
+            }
+            false
         }
-        // Even if the original message wasn't captured beforehand, still log a highlighted Deleted alert
-        if (!dbHelper.hasRecentDeletedRecord(fallbackItem.packageName, fallbackItem.title, fallbackItem.timestamp)) {
-            dbHelper.insertNotification(fallbackItem.copy(isDeletedMessage = true))
-            notifyChanged()
-            return@withContext true
-        }
-        false
     }
 
     suspend fun setBookmarked(id: Long, bookmarked: Boolean): Boolean = withContext(Dispatchers.IO) {
