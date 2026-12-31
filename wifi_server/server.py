@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 10,
-        "versionName": "1.9",
+        "versionCode": 11,
+        "versionName": "2.0",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Added Contacts-only media safeguard: blocks downloading/copying/linking files from unknown numbers and unsaved WhatsApp Business accounts unless saved in your Contacts."
+        "changeLog": "Fixed Android cleartext HTTP Wi-Fi updates, added 254-host parallel subnet scan + unknown-app-install permission check."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 10,
-                "versionName": "1.9"
+                "versionCode": 11,
+                "versionName": "2.0"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))

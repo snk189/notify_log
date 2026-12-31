@@ -2,9 +2,9 @@
   "serverName": "NotifyLog-UpdateServer",
   "serverIp": "192.168.0.102",
   "serverPort": 8085,
-  "versionCode": 10,
-  "versionName": "1.9",
+  "versionCode": 11,
+  "versionName": "2.0",
   "apkUrl": "http://192.168.0.102:8085/NotifyLog.apk",
-  "apkSize": 19545312,
-  "changeLog": "Added Contacts-only media safeguard: blocks downloading/copying/linking files from unknown numbers and unsaved WhatsApp Business accounts unless saved in your Contacts."
+  "apkSize": 19545352,
+  "changeLog": "Fixed Android cleartext HTTP Wi-Fi updates, added 254-host parallel subnet scan + unknown-app-install permission check."
 }
