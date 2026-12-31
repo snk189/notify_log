@@ -573,7 +573,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(uiState.notifications, key = { it.id }) { item ->
+                    items(
+                        items = uiState.notifications,
+                        key = { it.id },
+                        contentType = { it.mediaType ?: "text" }
+                    ) { item ->
                         NotificationCard(
                             item = item,
                             onClick = { viewModel.selectNotification(item) },

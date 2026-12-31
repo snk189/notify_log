@@ -1,16 +1,32 @@
 package com.example.notifylog.util
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import androidx.core.content.ContextCompat
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import java.io.File
 import java.io.FileOutputStream
 
 object AppIconUtils {
+
+    private val iconCache = object : LruCache<String, ImageBitmap>(200) {}
+
+    fun getCachedAppIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
+
+    fun loadAndCacheAppIcon(context: Context, packageName: String, targetPx: Int = 96): ImageBitmap? {
+        iconCache.get(packageName)?.let { return it }
+        return try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bitmap = drawable.toBitmap(width = targetPx, height = targetPx).asImageBitmap()
+            iconCache.put(packageName, bitmap)
+            bitmap
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun getAppName(context: Context, packageName: String): String {
         return try {

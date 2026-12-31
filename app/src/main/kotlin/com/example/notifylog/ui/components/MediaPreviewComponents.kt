@@ -4,11 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import android.widget.ImageView
 import android.widget.MediaController
 import android.widget.VideoView
@@ -67,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -209,6 +213,29 @@ fun isVisualImageFile(path: String?): Boolean {
     return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") || lower.endsWith(".gif")
 }
 
+private val mediaThumbCache = object : LruCache<String, ImageBitmap>(80) {}
+
+private fun decodeSampledBitmap(path: String, maxDim: Int = 720): ImageBitmap? {
+    mediaThumbCache.get(path)?.let { return it }
+    val file = File(path)
+    if (!file.exists()) return null
+    return try {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+        var sampleSize = 1
+        val maxSide = maxOf(opts.outWidth, opts.outHeight)
+        while (maxSide / sampleSize > maxDim) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)?.asImageBitmap()
+        if (bmp != null) mediaThumbCache.put(path, bmp)
+        bmp
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
 fun AnimatedOrStaticImagePreview(
     filePath: String,
@@ -216,27 +243,32 @@ fun AnimatedOrStaticImagePreview(
     contentScale: ContentScale = ContentScale.Crop,
     modifier: Modifier = Modifier
 ) {
-    val file = remember(filePath) { File(filePath) }
     val isVideo = remember(filePath) { isPlayableVideoFile(filePath) }
     val lower = remember(filePath) { filePath.lowercase(Locale.ROOT) }
     val mayAnimate = remember(lower) { lower.endsWith(".webp") || lower.endsWith(".gif") }
 
     if (isVideo) {
-        val thumbBitmap = remember(filePath) {
-            try {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(filePath)
-                val frame = retriever.getFrameAtTime(0)
-                retriever.release()
-                frame?.asImageBitmap()
-            } catch (_: Exception) {
-                null
+        val cached = remember(filePath) { mediaThumbCache.get("vid:$filePath") }
+        val thumbBitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = filePath) {
+            if (value == null) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        val retriever = MediaMetadataRetriever()
+                        retriever.setDataSource(filePath)
+                        val frame = retriever.getFrameAtTime(0)?.asImageBitmap()
+                        retriever.release()
+                        if (frame != null) mediaThumbCache.put("vid:$filePath", frame)
+                        frame
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
             }
         }
         Box(modifier = modifier.background(Color(0xFF0E1225)), contentAlignment = Alignment.Center) {
-            if (thumbBitmap != null) {
+            thumbBitmap?.let { bmp ->
                 Image(
-                    bitmap = thumbBitmap,
+                    bitmap = bmp,
                     contentDescription = "Video thumbnail",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = contentScale
@@ -260,24 +292,30 @@ fun AnimatedOrStaticImagePreview(
         return
     }
 
-    if (mayAnimate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && file.exists()) {
-        val animatedDrawable = remember(filePath) {
-            try {
-                val source = ImageDecoder.createSource(file)
-                ImageDecoder.decodeDrawable(source)
-            } catch (_: Exception) {
-                null
+    if (mayAnimate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val animatedDrawable by produceState<Drawable?>(initialValue = null, key1 = filePath) {
+            value = withContext(Dispatchers.IO) {
+                val file = File(filePath)
+                if (file.exists()) {
+                    try {
+                        val source = ImageDecoder.createSource(file)
+                        ImageDecoder.decodeDrawable(source)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
             }
         }
 
-        if (animatedDrawable != null) {
-            DisposableEffect(animatedDrawable) {
-                if (animatedDrawable is AnimatedImageDrawable) {
-                    animatedDrawable.start()
+        val drawable = animatedDrawable
+        if (drawable != null) {
+            DisposableEffect(drawable) {
+                if (drawable is AnimatedImageDrawable) {
+                    drawable.start()
                 }
                 onDispose {
-                    if (animatedDrawable is AnimatedImageDrawable) {
-                        animatedDrawable.stop()
+                    if (drawable is AnimatedImageDrawable) {
+                        drawable.stop()
                     }
                 }
             }
@@ -289,11 +327,11 @@ fun AnimatedOrStaticImagePreview(
                         } else {
                             ImageView.ScaleType.CENTER_CROP
                         }
-                        setImageDrawable(animatedDrawable)
+                        setImageDrawable(drawable)
                     }
                 },
                 update = { view ->
-                    view.setImageDrawable(animatedDrawable)
+                    view.setImageDrawable(drawable)
                 },
                 modifier = modifier
             )
@@ -301,19 +339,19 @@ fun AnimatedOrStaticImagePreview(
         }
     }
 
-    val bitmap = remember(filePath) {
-        if (file.exists()) {
-            try {
-                BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-            } catch (_: Exception) {
-                null
+    val cachedStatic = remember(filePath) { mediaThumbCache.get(filePath) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cachedStatic, key1 = filePath) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                decodeSampledBitmap(filePath)
             }
-        } else null
+        }
     }
 
-    if (bitmap != null) {
+    val bmp = bitmap
+    if (bmp != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = bmp,
             contentDescription = "Media preview",
             modifier = modifier,
             contentScale = if (isSticker) ContentScale.Fit else contentScale

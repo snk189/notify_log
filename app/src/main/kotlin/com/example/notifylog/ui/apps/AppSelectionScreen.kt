@@ -167,7 +167,11 @@ fun AppSelectionScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(filteredApps, key = { it.packageName }) { app ->
+                    items(
+                        items = filteredApps,
+                        key = { it.packageName },
+                        contentType = { "app_row" }
+                    ) { app ->
                         AppTrackedRow(
                             app = app,
                             onToggle = { viewModel.toggleAppTracked(app) },

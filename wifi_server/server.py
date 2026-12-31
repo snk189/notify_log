@@ -30,11 +30,11 @@ def update_manifest():
         "serverName": "NotifyLog-UpdateServer",
         "serverIp": ip,
         "serverPort": HTTP_PORT,
-        "versionCode": 16,
-        "versionName": "2.5",
+        "versionCode": 17,
+        "versionName": "2.6",
         "apkUrl": f"http://{ip}:{HTTP_PORT}/NotifyLog.apk",
         "apkSize": apk_size,
-        "changeLog": "Renamed Delete by Date Range to Delete and removed quick presets in delete mode."
+        "changeLog": "Fixed scroll lag: async LruCache for app icons & downsampled media thumbnails off the UI thread, plus LazyColumn contentType reuse."
     }
     with open(os.path.join(SERVER_DIR, "update.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
@@ -54,8 +54,8 @@ def run_udp_beacon():
                 "magic": "NOTIFYLOG_UPDATE_BEACON",
                 "ip": ip,
                 "port": HTTP_PORT,
-                "versionCode": 16,
-                "versionName": "2.5"
+                "versionCode": 17,
+                "versionName": "2.6"
             }).encode('utf-8')
             # Broadcast to 255.255.255.255 and subnet broadcast
             sock.sendto(payload, ('<broadcast>', UDP_BROADCAST_PORT))
