@@ -96,6 +96,7 @@ fun SettingsScreen(
     var syncWhatsAppLocal by remember { mutableStateOf(prefs.isSyncWhatsAppLocalEnabled) }
 
     var phoneWifiIp by remember { mutableStateOf(com.example.notifylog.util.AppUpdateManager.getDeviceWifiIp(context) ?: "Unknown") }
+    val installedVersion = remember { com.example.notifylog.util.AppUpdateManager.getInstalledVersion(context) }
     var serverIpInput by remember { mutableStateOf("192.168.0.102") }
     var isAutoDetecting by remember { mutableStateOf(false) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -335,6 +336,12 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
+                                    text = "Installed: v${installedVersion.second} (Build ${installedVersion.first})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
                                     text = "Phone IP: $phoneWifiIp • Port ${com.example.notifylog.util.AppUpdateManager.DEFAULT_HTTP_PORT}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -398,19 +405,21 @@ fun SettingsScreen(
                                 onClick = {
                                     scope.launch {
                                         isCheckingUpdate = true
-                                        val res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, serverIpInput)
+                                        var targetIp = serverIpInput
+                                        var res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
+                                        if (res is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerUnreachable) {
+                                            val detected = com.example.notifylog.util.AppUpdateManager.autoDetectServerIp(context)
+                                            if (detected != null && detected != targetIp) {
+                                                targetIp = detected
+                                                serverIpInput = detected
+                                                res = com.example.notifylog.util.AppUpdateManager.checkUpdateDetailed(context, targetIp)
+                                            }
+                                        }
                                         isCheckingUpdate = false
                                         checkResult = res
-                                        when (res) {
-                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> {
-                                                availableUpdate = res.info
-                                            }
-                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> {
-                                                availableUpdate = res.info
-                                            }
-                                            else -> {
-                                                availableUpdate = null
-                                            }
+                                        availableUpdate = when (res) {
+                                            is com.example.notifylog.util.AppUpdateManager.CheckResult.UpdateAvailable -> res.info
+                                            else -> null
                                         }
                                     }
                                 },
@@ -455,7 +464,7 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text("${(downloadProgress * 100).toInt()}%")
                                     } else {
-                                        Text("Install Update")
+                                        Text("Pull & Install Update")
                                     }
                                 }
                             }
@@ -469,14 +478,14 @@ fun SettingsScreen(
                                     Triple(
                                         MaterialTheme.colorScheme.primaryContainer,
                                         MaterialTheme.colorScheme.onPrimaryContainer,
-                                        "UPDATE READY: v${result.info.versionName} (Build ${result.info.versionCode})\nCurrent installed: ${result.currentVersion}\n${result.info.changeLog}"
+                                        "NEW UPDATE AVAILABLE: v${result.info.versionName} (Build ${result.info.versionCode})\nCurrent Version: v${result.currentVersion} (Build ${installedVersion.first})\n${result.info.changeLog}"
                                     )
                                 }
                                 is com.example.notifylog.util.AppUpdateManager.CheckResult.UpToDate -> {
                                     Triple(
                                         MaterialTheme.colorScheme.secondaryContainer,
                                         MaterialTheme.colorScheme.onSecondaryContainer,
-                                        "ALREADY UP TO DATE: Current build ${result.currentVersion} is running the latest version from $serverIpInput."
+                                        "UP TO DATE: Installed v${result.currentVersion} (Build ${installedVersion.first}) matches server v${result.info.versionName} (Build ${result.info.versionCode})."
                                     )
                                 }
                                 is com.example.notifylog.util.AppUpdateManager.CheckResult.ServerReachedNoUpdateFile -> {

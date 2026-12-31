@@ -33,6 +33,21 @@ object AppUpdateManager {
     const val DEFAULT_HTTP_PORT = 8085
     const val UDP_BROADCAST_PORT = 8086
 
+    fun getInstalledVersion(context: Context): Pair<Int, String> {
+        return try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION") pInfo.versionCode
+            }
+            val name = pInfo.versionName ?: "v$code"
+            code to name
+        } catch (_: Exception) {
+            0 to "Unknown"
+        }
+    }
+
     data class UpdateInfo(
         val versionCode: Int,
         val versionName: String,
